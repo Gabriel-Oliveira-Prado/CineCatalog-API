@@ -85,6 +85,9 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+// Redirect Root URL to Swagger UI
+app.MapGet("/", () => Results.Redirect("/swagger"));
+
 // Apply database migrations and seed data
 using (var scope = app.Services.CreateScope())
 {
