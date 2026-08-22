@@ -10,7 +10,7 @@
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-manifests-326CE5?logo=kubernetes&logoColor=white)](https://kubernetes.io/)
 [![Swagger](https://img.shields.io/badge/OpenAPI-Swagger-85EA2D?logo=swagger&logoColor=black)](https://swagger.io/)
 
-**API REST para catálogo de filmes, avaliações, favoritos e autenticação — construída em ASP.NET Core 8 com Clean Architecture.**
+**API REST para catálogo de filmes, avaliações, favoritos e autenticação, construída em ASP.NET Core 8 com Clean Architecture.**
 
 </div>
 
@@ -32,7 +32,7 @@
 - [Testes](#testes)
 - [CineCatalog.SDK](#cinecatalogsdk)
 - [Estrutura de pastas](#estrutura-de-pastas)
-- [Roadmap](#roadmap--próximos-passos)
+- [Projetos relacionados](#projetos-relacionados)
 - [Licença](#licença)
 
 ---
@@ -44,7 +44,7 @@ A **CineCatalog API** é o backend do projeto CineCatalog: um catálogo de filme
 O projeto foi construído para ir além de um CRUD simples e explorar decisões de engenharia usadas em APIs de produção:
 
 - **Clean/Onion Architecture** com separação clara de Domain, Application, Infrastructure e Controllers;
-- **Autenticação híbrida** — JWT Bearer para usuários da SPA e API Keys para integrações máquina-a-máquina;
+- **Autenticação híbrida**: JWT Bearer para usuários da SPA e API Keys para integrações máquina-a-máquina;
 - **Cache distribuído com Redis**, com *fallback* automático quando o Redis está indisponível;
 - **Resiliência com Polly** (retry, circuit breaker, timeout) nas chamadas ao TMDb;
 - **Idempotência** em métodos de escrita via header `Idempotency-Key`;
@@ -119,7 +119,7 @@ Uma descrição arquivo a arquivo, mais granular, está em [`API_STRUCTURE.md`](
 - **Filmes em alta** (`/trending`) direto da API do TMDb.
 - **Avaliações (reviews)**: nota de 1 a 10 + comentário; um usuário só pode avaliar o mesmo filme uma vez; apenas o autor edita ou remove sua avaliação.
 - **Favoritos** por usuário autenticado.
-- **"Onde assistir" no Brasil**: assinatura, grátis, anúncios, aluguel e compra — consultado sob demanda (rota separada) para não atrasar o carregamento da lista de filmes.
+- **"Onde assistir" no Brasil**: assinatura, grátis, anúncios, aluguel e compra. A consulta é feita sob demanda, em uma rota separada, para não atrasar o carregamento da lista de filmes.
 - **Autenticação completa**: cadastro, login, refresh token, troca de senha, edição de perfil e exclusão de conta.
 - **Chaves de API por usuário** (`cc_live_...`) para acesso máquina-a-máquina, com revogação e renovação de validade.
 
@@ -170,9 +170,9 @@ sequenceDiagram
 | Rate limiting de autenticação | 5 requisições/minuto por IP em `/register` e `/login` |
 | Rate limiting geral | 100 requisições/minuto por IP ou por API Key |
 | Erros | RFC 7807 `application/problem+json`, sem vazar stack trace |
-| Segredos sensíveis (TMDb) | Nunca versionados — carregados via [.NET User Secrets](#configuração) em desenvolvimento e variáveis de ambiente/Secrets em produção |
+| Segredos sensíveis (TMDb) | Nunca versionados; carregados via [.NET User Secrets](#configuração) em desenvolvimento e variáveis de ambiente/Secrets em produção |
 
-> **Boas práticas de configuração:** `Jwt:Key`, strings de conexão e a API Key do TMDb **nunca devem ser commitadas em texto puro**. Em desenvolvimento, use `dotnet user-secrets`; em produção/Kubernetes, injete tudo via variáveis de ambiente ou `Secret` (veja [Configuração](#configuração) e [Docker e Kubernetes](#docker-e-kubernetes)). Se qualquer segredo for commitado por engano, trate-o como comprometido: gere um novo imediatamente, mesmo que o commit seja removido depois — ele continua acessível no histórico do Git a menos que a história seja reescrita.
+> **Boas práticas de configuração:** `Jwt:Key`, strings de conexão e a API Key do TMDb **nunca devem ser commitadas em texto puro**. Em desenvolvimento, use `dotnet user-secrets`; em produção/Kubernetes, injete tudo via variáveis de ambiente ou `Secret` (veja [Configuração](#configuração) e [Docker e Kubernetes](#docker-e-kubernetes)). Se qualquer segredo for commitado por engano, trate-o como comprometido e gere um novo imediatamente. O valor permanece acessível no histórico do Git, mesmo que o commit seja removido, a menos que a história seja reescrita.
 
 ---
 
@@ -240,7 +240,7 @@ erDiagram
 
 Base local padrão: `http://localhost:5298`. Documentação interativa completa em `/swagger` (Development e Staging).
 
-### Auth — `api/Auth`
+### Auth: `api/Auth`
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -252,7 +252,7 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 | `PUT` | `/change-password` | JWT | Altera a senha do usuário autenticado |
 | `DELETE` | `/me` | JWT | Exclui a conta do usuário autenticado |
 
-### Movies — `api/Movies`
+### Movies: `api/Movies`
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -283,7 +283,7 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 | `SortBy` | string | Campo de ordenação (padrão `Title`) |
 | `IsDescending` | bool | Inverte a ordenação (padrão `false`) |
 
-### Genres — `api/Genres`
+### Genres: `api/Genres`
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -293,7 +293,7 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 | `PUT` | `/{id}` | JWT | Atualiza um gênero |
 | `DELETE` | `/{id}` | JWT | Remove um gênero |
 
-### Favorites — `api/Favorites`
+### Favorites: `api/Favorites`
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -301,7 +301,7 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 | `POST` | `/{movieId}` | JWT | Adiciona um filme aos favoritos |
 | `DELETE` | `/{movieId}` | JWT | Remove um filme dos favoritos |
 
-### API Keys — `api/v1/ApiKeys`
+### API Keys: `api/v1/ApiKeys`
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
@@ -310,13 +310,13 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 | `DELETE` | `/{id}/revoke` | JWT | Revoga uma chave imediatamente |
 | `POST` | `/{id}/renew` | JWT | Estende a validade de uma chave ativa |
 
-### Health — `/health`
+### Health: `/health`
 
 | Rota | Uso |
 |---|---|
 | `GET /health` | Status detalhado de todos os checks (DB, Redis, TMDb) em JSON |
 | `GET /health/live` | Liveness probe (Kubernetes) |
-| `GET /health/ready` | Readiness probe — falha se DB, Redis ou TMDb estiverem indisponíveis |
+| `GET /health/ready` | Readiness probe. Falha se DB, Redis ou TMDb estiverem indisponíveis |
 
 ---
 
@@ -324,7 +324,7 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 
 - **Cache-aside com Redis**: a API busca primeiro no banco local; só consulta o TMDb quando necessário, reduzindo latência e uso de cota da API externa. Se o Redis estiver fora do ar, o `RedisHealthCheck` reporta `Degraded` e a aplicação segue funcionando (a chamada de cache falha de forma isolada, sem derrubar a requisição).
 - **Resiliência com Polly** (`AddStandardResilienceHandler`) em todas as chamadas HTTP ao TMDb: retry automático, circuit breaker e timeout, evitando que uma instabilidade externa derrube a API.
-- **Idempotência**: qualquer requisição de escrita (`POST`/`PUT`/`PATCH`/`DELETE`) enviada com o header `Idempotency-Key` tem sua resposta cacheada por 24h. Reenvios com a mesma chave retornam a resposta original (`X-Cache-Lookup: HIT-Idempotent`) em vez de reprocessar a operação — importante para clientes que reenviam requisições após timeout de rede.
+- **Idempotência**: qualquer requisição de escrita (`POST`/`PUT`/`PATCH`/`DELETE`) enviada com o header `Idempotency-Key` tem sua resposta cacheada por 24h. Reenvios com a mesma chave retornam a resposta original (`X-Cache-Lookup: HIT-Idempotent`) em vez de reprocessar a operação. Isso é importante para clientes que reenviam requisições após timeout de rede.
 - **Rate limiting em duas camadas**: um limitador dedicado e mais restritivo para `register`/`login` (5/min por IP) e um limitador global (100/min, por API Key quando presente, senão por IP).
 
 ---
@@ -333,9 +333,9 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 
 Os três endpoints de saúde foram desenhados para orquestração em Kubernetes:
 
-- `/health/live` não verifica dependências externas — só confirma que o processo está de pé (usado pelo `livenessProbe`).
+- `/health/live` não verifica dependências externas. Apenas confirma que o processo está de pé (usado pelo `livenessProbe`).
 - `/health/ready` verifica banco de dados, Redis e TMDb, todos marcados com a tag `ready` (usado pelo `readinessProbe`, evitando que o pod receba tráfego antes de estar pronto).
-- `/health` retorna o relatório completo, com nome, status e duração de cada check — útil para dashboards e depuração manual.
+- `/health` retorna o relatório completo, com nome, status e duração de cada check. É útil para dashboards e depuração manual.
 
 ---
 
@@ -345,7 +345,7 @@ Os três endpoints de saúde foram desenhados para orquestração em Kubernetes:
 
 - [.NET SDK 8](https://dotnet.microsoft.com/download)
 - SQL Server ou LocalDB (ou Docker, veja abaixo)
-- Redis (opcional em dev — a aplicação sobe mesmo sem ele, com o cache degradado)
+- Redis (opcional em desenvolvimento; a aplicação sobe mesmo sem ele, com o cache degradado)
 - Uma chave da [API do TMDb](https://www.themoviedb.org/settings/api) (gratuita)
 
 ### Passo a passo local
@@ -372,7 +372,7 @@ O Swagger fica disponível em `http://localhost:5298/swagger` (ou na porta exibi
 | `ConnectionStrings:DefaultConnection` | `appsettings.{Environment}.json` / variável de ambiente | String de conexão do SQL Server |
 | `ConnectionStrings:Redis` | variável de ambiente | Endpoint do Redis (padrão `localhost:6379` se ausente) |
 | `Jwt:Key` / `Jwt:Issuer` / `Jwt:Audience` | variável de ambiente / Secret | Configuração do token JWT |
-| `Tmdb:ApiKey` | **.NET User Secrets** (dev) ou variável de ambiente/Secret (prod) | Chave/token de leitura da API do TMDb — nunca versionar |
+| `Tmdb:ApiKey` | **.NET User Secrets** (dev) ou variável de ambiente/Secret (prod) | Chave/token de leitura da API do TMDb; nunca versionar |
 | `FrontendUrl` | `appsettings.{Environment}.json` | Origem liberada no CORS |
 
 **Obtendo a chave do TMDb:**
@@ -394,15 +394,15 @@ O Swagger fica disponível em `http://localhost:5298/swagger` (ou na porta exibi
 docker-compose up --build
 ```
 
-Sobe três serviços: SQL Server, Redis e a API (portas `8080`/`8081`). As credenciais usadas no `docker-compose.yml` são valores de desenvolvimento — **troque-as antes de qualquer uso além do seu ambiente local.**
+Sobe três serviços: SQL Server, Redis e a API (portas `8080`/`8081`). As credenciais usadas no `docker-compose.yml` são valores de desenvolvimento. **Troque-as antes de qualquer uso além do seu ambiente local.**
 
 ### Kubernetes
 
 Os manifests em [`k8s/`](k8s) descrevem um deployment pronto para escalar horizontalmente:
 
-- **`deployment.yaml`** — 2 réplicas, `livenessProbe`/`readinessProbe` apontando para `/health/live` e `/health/ready`, limites de CPU/memória definidos, e strings de conexão injetadas via `secretKeyRef` (nunca em texto puro no manifest).
-- **`hpa.yaml`** — autoscaling entre 2 e 10 réplicas por utilização de CPU (70%) e memória (80%).
-- **`service.yaml`** — `ClusterIP` expondo a porta 80 → 8080.
+- **`deployment.yaml`**: 2 réplicas, `livenessProbe`/`readinessProbe` apontando para `/health/live` e `/health/ready`, limites de CPU/memória definidos, e strings de conexão injetadas via `secretKeyRef` (nunca em texto puro no manifest).
+- **`hpa.yaml`**: autoscaling entre 2 e 10 réplicas por utilização de CPU (70%) e memória (80%).
+- **`service.yaml`**: `ClusterIP` expondo a porta 80 para 8080.
 
 Antes de aplicar, crie o Secret referenciado pelo deployment:
 
@@ -428,7 +428,7 @@ O projeto `CineCatalog.Tests` cobre as principais regras de negócio dos service
 
 ## CineCatalog.SDK
 
-Um cliente .NET tipado (`CineCatalog.SDK`) para consumir a API sem escrever chamadas HTTP na mão — útil em testes de integração ou outros serviços .NET que precisem falar com o CineCatalog.
+Um cliente .NET tipado (`CineCatalog.SDK`) para consumir a API sem escrever chamadas HTTP na mão. Útil em testes de integração ou em outros serviços .NET que precisem falar com o CineCatalog.
 
 ```csharp
 var client = new CineCatalogClient("http://localhost:5298");
@@ -468,16 +468,12 @@ Detalhamento arquivo a arquivo em [`API_STRUCTURE.md`](API_STRUCTURE.md).
 
 ---
 
-## Roadmap / próximos passos
+## Projetos relacionados
 
-- Migrar o armazenamento de tokens no frontend para cookies `httpOnly` (mitiga roubo de token via XSS) — hoje fora do escopo do projeto de portfólio, documentado no README do frontend.
-- Hashear também o refresh token no banco (hoje salvo em texto puro, diferente da API Key, que já usa SHA-256).
-- Versionar todos os controllers sob `api/v1` (hoje só `ApiKeysController` segue essa convenção).
-- Testes de integração ponta a ponta (hoje a cobertura é de unidade, nos services).
-- Observabilidade com OpenTelemetry (tracing distribuído entre API, Redis e TMDb).
+- [CineCatalog Web](https://github.com/Gabriel-Oliveira-Prado/CineCatalog.Web)
 
 ---
 
 ## Licença
 
-Projeto pessoal de portfólio. Nenhuma licença formal definida até o momento — adicione uma (por exemplo, MIT) caso pretenda que terceiros reutilizem o código.
+Projeto pessoal de portfólio. Nenhuma licença formal definida até o momento.
