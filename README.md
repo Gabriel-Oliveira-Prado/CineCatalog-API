@@ -9,6 +9,7 @@
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-manifests-326CE5?logo=kubernetes&logoColor=white)](https://kubernetes.io/)
 [![Swagger](https://img.shields.io/badge/OpenAPI-Swagger-85EA2D?logo=swagger&logoColor=black)](https://swagger.io/)
+[![CI](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml)
 
 **API REST para catálogo de filmes, avaliações, favoritos e autenticação, construída em ASP.NET Core 8 com Clean Architecture.**
 
@@ -476,4 +477,4 @@ Detalhamento arquivo a arquivo em [`API_STRUCTURE.md`](API_STRUCTURE.md).
 
 ## Licença
 
-Projeto pessoal de portfólio. Nenhuma licença formal definida até o momento.
+Distribuído sob a [licença MIT](LICENSE). O uso da API do TMDb continua sujeito aos termos do próprio TMDb.
