@@ -1,44 +1,44 @@
 using System.Collections.Generic;
-using System.Text.Json.Serialization;
+using Newtonsoft.Json;
 
 namespace CineCatalog_API.Application.DTOs
 {
     public class TmdbWatchProvidersResponse
     {
-        [JsonPropertyName("results")]
+        [JsonProperty("results")]
         public Dictionary<string, TmdbWatchProviderRegion> Results { get; set; } = new Dictionary<string, TmdbWatchProviderRegion>();
     }
 
     public class TmdbWatchProviderRegion
     {
-        [JsonPropertyName("link")]
+        [JsonProperty("link")]
         public string? Link { get; set; }
 
-        [JsonPropertyName("flatrate")]
+        [JsonProperty("flatrate")]
         public List<TmdbWatchProvider> Flatrate { get; set; } = new List<TmdbWatchProvider>();
 
-        [JsonPropertyName("free")]
+        [JsonProperty("free")]
         public List<TmdbWatchProvider> Free { get; set; } = new List<TmdbWatchProvider>();
 
-        [JsonPropertyName("ads")]
+        [JsonProperty("ads")]
         public List<TmdbWatchProvider> Ads { get; set; } = new List<TmdbWatchProvider>();
 
-        [JsonPropertyName("rent")]
+        [JsonProperty("rent")]
         public List<TmdbWatchProvider> Rent { get; set; } = new List<TmdbWatchProvider>();
 
-        [JsonPropertyName("buy")]
+        [JsonProperty("buy")]
         public List<TmdbWatchProvider> Buy { get; set; } = new List<TmdbWatchProvider>();
     }
 
     public class TmdbWatchProvider
     {
-        [JsonPropertyName("provider_id")]
+        [JsonProperty("provider_id")]
         public int ProviderId { get; set; }
 
-        [JsonPropertyName("provider_name")]
+        [JsonProperty("provider_name")]
         public string ProviderName { get; set; } = string.Empty;
 
-        [JsonPropertyName("logo_path")]
+        [JsonProperty("logo_path")]
         public string? LogoPath { get; set; }
     }
 }

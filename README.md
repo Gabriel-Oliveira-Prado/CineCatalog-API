@@ -47,7 +47,8 @@ O projeto foi construído para ir além de um CRUD simples e explorar decisões 
 - **Clean/Onion Architecture** com separação clara de Domain, Application, Infrastructure e Controllers;
 - **Autenticação híbrida**: JWT Bearer para usuários da SPA e API Keys para integrações máquina-a-máquina;
 - **Cache distribuído com Redis**, com *fallback* automático quando o Redis está indisponível;
-- **Resiliência com Polly** (retry, circuit breaker, timeout) nas chamadas ao TMDb;
+- **Resiliência com Polly** (fallback, circuit breaker e timeout) nas chamadas ao TMDb;
+- **Newtonsoft.Json** para desserializar os contratos JSON recebidos do TMDb;
 - **Idempotência** em métodos de escrita via header `Idempotency-Key`;
 - **Rate limiting** diferenciado por IP e por API Key;
 - **Health checks** prontos para orquestração (`/health/live` e `/health/ready` para Kubernetes);
@@ -96,7 +97,7 @@ flowchart TB
 
     INFRA --> DB
     INFRA --> CACHE
-    INFRA -->|Polly: retry + circuit breaker| TMDB
+    INFRA -->|Polly: fallback + circuit breaker + timeout| TMDB
 ```
 
 **Por camada:**
@@ -324,7 +325,8 @@ Base local padrão: `http://localhost:5298`. Documentação interativa completa 
 ## Cache, resiliência e idempotência
 
 - **Cache-aside com Redis**: a API busca primeiro no banco local; só consulta o TMDb quando necessário, reduzindo latência e uso de cota da API externa. Se o Redis estiver fora do ar, o `RedisHealthCheck` reporta `Degraded` e a aplicação segue funcionando (a chamada de cache falha de forma isolada, sem derrubar a requisição).
-- **Resiliência com Polly** (`AddStandardResilienceHandler`) em todas as chamadas HTTP ao TMDb: retry automático, circuit breaker e timeout, evitando que uma instabilidade externa derrube a API.
+- **Resiliência com Polly** em todas as chamadas HTTP ao TMDb: timeout por requisição, circuit breaker para interromper chamadas durante falhas repetidas e fallback controlado para preservar o funcionamento do catálogo.
+- **Leitura segura do JSON externo** com Newtonsoft.Json: contratos tipados com `JsonProperty`, profundidade limitada e respostas do TMDb limitadas a 2 MB.
 - **Idempotência**: qualquer requisição de escrita (`POST`/`PUT`/`PATCH`/`DELETE`) enviada com o header `Idempotency-Key` tem sua resposta cacheada por 24h. Reenvios com a mesma chave retornam a resposta original (`X-Cache-Lookup: HIT-Idempotent`) em vez de reprocessar a operação. Isso é importante para clientes que reenviam requisições após timeout de rede.
 - **Rate limiting em duas camadas**: um limitador dedicado e mais restritivo para `register`/`login` (5/min por IP) e um limitador global (100/min, por API Key quando presente, senão por IP).
 
@@ -374,6 +376,7 @@ O Swagger fica disponível em `http://localhost:5298/swagger` (ou na porta exibi
 | `ConnectionStrings:Redis` | variável de ambiente | Endpoint do Redis (padrão `localhost:6379` se ausente) |
 | `Jwt:Key` / `Jwt:Issuer` / `Jwt:Audience` | variável de ambiente / Secret | Configuração do token JWT |
 | `Tmdb:ApiKey` | **.NET User Secrets** (dev) ou variável de ambiente/Secret (prod) | Chave/token de leitura da API do TMDb; nunca versionar |
+| `Tmdb:Resilience:*` | `appsettings.Development.json` / variável de ambiente | Timeout, limiar do circuit breaker e duração de abertura do circuito |
 | `FrontendUrl` | `appsettings.{Environment}.json` | Origem liberada no CORS |
 
 **Obtendo a chave do TMDb:**
@@ -423,7 +426,7 @@ kubectl create secret generic cinecatalog-secrets \
 dotnet test
 ```
 
-O projeto `CineCatalog.Tests` cobre as principais regras de negócio dos services: `AuthService`, `MovieService`, `FavoriteService` e `ApiKeyService` (cadastro/rotação de chaves, expiração, revogação).
+O projeto `CineCatalog.Tests` cobre as principais regras de negócio dos services e também valida a desserialização Newtonsoft.Json e os comportamentos de fallback, circuit breaker e timeout do cliente TMDb.
 
 ---
 

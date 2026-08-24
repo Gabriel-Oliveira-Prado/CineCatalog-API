@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "CineCatalog Web + API",
+    "Projects": [
+      {
+        "Path": "CineCatalog API\\CineCatalog API.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

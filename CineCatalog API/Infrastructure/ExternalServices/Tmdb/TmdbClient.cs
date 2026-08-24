@@ -1,257 +1,271 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Options;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Interfaces;
+using Microsoft.Extensions.Options;
+using Newtonsoft.Json;
 
-namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb
+namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb;
+
+public sealed class TmdbClient : ITmdbClient
 {
-    public class TmdbClient : ITmdbClient
+    private const long MaximumJsonResponseBytes = 2 * 1024 * 1024;
+
+    private static readonly JsonSerializerSettings JsonSettings = new()
     {
-        private readonly HttpClient _httpClient;
-        private readonly TmdbSettings _settings;
+        DateParseHandling = DateParseHandling.None,
+        MaxDepth = 64,
+        MissingMemberHandling = MissingMemberHandling.Ignore,
+        NullValueHandling = NullValueHandling.Ignore
+    };
 
-        public TmdbClient(HttpClient httpClient, IOptions<TmdbSettings> settings)
+    private readonly HttpClient _httpClient;
+    private readonly TmdbSettings _settings;
+
+    public TmdbClient(HttpClient httpClient, IOptions<TmdbSettings> settings)
+    {
+        _httpClient = httpClient;
+        _settings = settings.Value;
+
+        // Polly is the single timeout authority for this client.
+        _httpClient.Timeout = Timeout.InfiniteTimeSpan;
+        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        if (!string.IsNullOrEmpty(_settings.ApiKey) && _settings.ApiKey.Length > 50)
         {
-            _httpClient = httpClient;
-            _settings = settings.Value;
+            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
+        }
+    }
 
-            _httpClient.Timeout = TimeSpan.FromSeconds(10);
-            _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            
-            // Suporte para tokens de leitura v4 (maiores que 50 chars) via Header
-            if (!string.IsNullOrEmpty(_settings.ApiKey) && _settings.ApiKey.Length > 50)
-            {
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey);
-            }
+    public async Task<List<TmdbSearchResult>> SearchMoviesAsync(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return new List<TmdbSearchResult>();
         }
 
-        public async Task<List<TmdbSearchResult>> SearchMoviesAsync(string query)
+        try
         {
-            if (string.IsNullOrWhiteSpace(query))
-                return new List<TmdbSearchResult>();
-
-            try
+            var url = BuildUrl("search/movie", new Dictionary<string, string>
             {
-                var queryParams = new Dictionary<string, string>
-                {
-                    { "query", query },
-                    { "language", "pt-BR" }
-                };
+                ["query"] = query,
+                ["language"] = "pt-BR"
+            });
 
-                var url = BuildUrl("search/movie", queryParams);
-                var response = await _httpClient.GetFromJsonAsync<TmdbSearchResponse>(url);
-                return response?.Results ?? new List<TmdbSearchResult>();
-            }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
-            {
-                throw new TmdbUnavailableException("O serviço do TMDb está temporariamente indisponível. Erro ao buscar filmes.", ex);
-            }
+            var response = await GetJsonAsync<TmdbSearchResponse>(url);
+            return response?.Results ?? new List<TmdbSearchResult>();
         }
-
-        public async Task<TmdbMovieDetails> GetMovieDetailsAsync(int tmdbId)
+        catch (Exception ex) when (IsExternalApiFailure(ex))
         {
-            try
-            {
-                var queryParams = new Dictionary<string, string>
-                {
-                    { "language", "pt-BR" }
-                };
-
-                var url = BuildUrl($"movie/{tmdbId}", queryParams);
-                var details = await _httpClient.GetFromJsonAsync<TmdbMovieDetails>(url);
-                
-                if (details == null)
-                    throw new TmdbUnavailableException($"Não foi possível obter os detalhes do filme TMDb ID {tmdbId}.");
-
-                return details;
-            }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
-            {
-                throw new TmdbUnavailableException($"O serviço do TMDb está temporariamente indisponível. Erro ao obter detalhes do filme ID {tmdbId}.", ex);
-            }
+            throw new TmdbUnavailableException("O serviço do TMDb está temporariamente indisponível. Erro ao buscar filmes.", ex);
         }
+    }
 
-        public async Task<TmdbCredits> GetCreditsAsync(int tmdbId)
+    public async Task<TmdbMovieDetails> GetMovieDetailsAsync(int tmdbId)
+    {
+        try
         {
-            try
+            var url = BuildUrl($"movie/{tmdbId}", new Dictionary<string, string>
             {
-                var queryParams = new Dictionary<string, string>
-                {
-                    { "language", "pt-BR" }
-                };
+                ["language"] = "pt-BR"
+            });
 
-                var url = BuildUrl($"movie/{tmdbId}/credits", queryParams);
-                var credits = await _httpClient.GetFromJsonAsync<TmdbCredits>(url);
-                return credits ?? new TmdbCredits();
-            }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
-            {
-                throw new TmdbUnavailableException($"O serviço do TMDb está temporariamente indisponível. Erro ao obter créditos do filme ID {tmdbId}.", ex);
-            }
+            var details = await GetJsonAsync<TmdbMovieDetails>(url);
+            return details ?? throw new TmdbUnavailableException(
+                $"Não foi possível obter os detalhes do filme TMDb ID {tmdbId}.");
         }
-
-        public async Task<string?> GetTrailerUrlAsync(int tmdbId)
+        catch (Exception ex) when (IsExternalApiFailure(ex))
         {
-            try
-            {
-                // Tenta buscar vídeos em pt-BR
-                var queryParams = new Dictionary<string, string>
-                {
-                    { "language", "pt-BR" }
-                };
-
-                var url = BuildUrl($"movie/{tmdbId}/videos", queryParams);
-                var response = await _httpClient.GetFromJsonAsync<TmdbVideosResponse>(url);
-                var video = FindTrailer(response?.Results);
-
-                // Se não encontrar trailer em português, tenta em inglês
-                if (video == null)
-                {
-                    queryParams["language"] = "en-US";
-                    url = BuildUrl($"movie/{tmdbId}/videos", queryParams);
-                    response = await _httpClient.GetFromJsonAsync<TmdbVideosResponse>(url);
-                    video = FindTrailer(response?.Results);
-                }
-
-                return video != null ? $"https://www.youtube.com/watch?v={video.Key}" : null;
-            }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
-            {
-                // Falha silenciosa no trailer: retorna null para não quebrar o fluxo principal
-                return null;
-            }
+            throw new TmdbUnavailableException(
+                $"O serviço do TMDb está temporariamente indisponível. Erro ao obter detalhes do filme ID {tmdbId}.",
+                ex);
         }
+    }
 
-        public async Task<TmdbWatchProvidersResponse?> GetWatchProvidersAsync(int tmdbId)
+    public async Task<TmdbCredits> GetCreditsAsync(int tmdbId)
+    {
+        try
         {
-            try
+            var url = BuildUrl($"movie/{tmdbId}/credits", new Dictionary<string, string>
             {
-                var url = BuildUrl($"movie/{tmdbId}/watch/providers");
-                return await _httpClient.GetFromJsonAsync<TmdbWatchProvidersResponse>(url);
-            }
-            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
-            {
-                // A disponibilidade é complementar: preservamos os dados já salvos se o TMDB estiver indisponível.
-                return null;
-            }
+                ["language"] = "pt-BR"
+            });
+
+            return await GetJsonAsync<TmdbCredits>(url) ?? new TmdbCredits();
         }
-
-        private TmdbVideo? FindTrailer(List<TmdbVideo>? videos)
+        catch (Exception ex) when (IsExternalApiFailure(ex))
         {
-            if (videos == null) return null;
-
-            // Busca por Trailer no YouTube
-            return videos.FirstOrDefault(v => 
-                v.Site.Equals("YouTube", StringComparison.OrdinalIgnoreCase) && 
-                v.Type.Equals("Trailer", StringComparison.OrdinalIgnoreCase))
-                ?? videos.FirstOrDefault(v => v.Site.Equals("YouTube", StringComparison.OrdinalIgnoreCase));
+            throw new TmdbUnavailableException(
+                $"O serviço do TMDb está temporariamente indisponível. Erro ao obter créditos do filme ID {tmdbId}.",
+                ex);
         }
+    }
 
-        public async Task<List<TmdbSearchResult>> GetTrendingMoviesAsync()
+    public async Task<string?> GetTrailerUrlAsync(int tmdbId)
+    {
+        try
         {
-            try
-            {
-                var queryParams = new Dictionary<string, string>
-                {
-                    { "language", "pt-BR" }
-                };
+            var queryParams = new Dictionary<string, string> { ["language"] = "pt-BR" };
+            var response = await GetJsonAsync<TmdbVideosResponse>(
+                BuildUrl($"movie/{tmdbId}/videos", queryParams));
+            var video = FindTrailer(response?.Results);
 
-                var url = BuildUrl("movie/popular", queryParams);
-                var response = await _httpClient.GetFromJsonAsync<TmdbSearchResponse>(url);
-                return response?.Results ?? new List<TmdbSearchResult>();
-            }
-            catch (Exception ex)
+            if (video == null)
             {
-                throw new TmdbUnavailableException("O serviço do TMDb está temporariamente indisponível. Erro ao obter filmes populares.", ex);
+                queryParams["language"] = "en-US";
+                response = await GetJsonAsync<TmdbVideosResponse>(
+                    BuildUrl($"movie/{tmdbId}/videos", queryParams));
+                video = FindTrailer(response?.Results);
             }
+
+            return video != null ? $"https://www.youtube.com/watch?v={video.Key}" : null;
         }
-
-        public async Task<string> GetReleaseDateCertificationAsync(int tmdbId)
+        catch (Exception ex) when (IsExternalApiFailure(ex))
         {
-            try
+            return null;
+        }
+    }
+
+    public async Task<TmdbWatchProvidersResponse?> GetWatchProvidersAsync(int tmdbId)
+    {
+        try
+        {
+            return await GetJsonAsync<TmdbWatchProvidersResponse>(
+                BuildUrl($"movie/{tmdbId}/watch/providers"));
+        }
+        catch (Exception ex) when (IsExternalApiFailure(ex))
+        {
+            return null;
+        }
+    }
+
+    public async Task<List<TmdbSearchResult>> GetTrendingMoviesAsync()
+    {
+        try
+        {
+            var url = BuildUrl("movie/popular", new Dictionary<string, string>
             {
-                var url = BuildUrl($"movie/{tmdbId}/release_dates");
-                var response = await _httpClient.GetFromJsonAsync<TmdbReleaseDatesResponse>(url);
-                if (response == null) return "Livre";
+                ["language"] = "pt-BR"
+            });
 
-                // Procura por Brasil (BR)
-                var brResult = response.Results.FirstOrDefault(r => r.Iso3166.Equals("BR", StringComparison.OrdinalIgnoreCase));
-                if (brResult != null)
-                {
-                    var cert = brResult.ReleaseDates.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d.Certification))?.Certification;
-                    if (!string.IsNullOrWhiteSpace(cert))
-                    {
-                        return cert;
-                    }
-                }
+            var response = await GetJsonAsync<TmdbSearchResponse>(url);
+            return response?.Results ?? new List<TmdbSearchResult>();
+        }
+        catch (Exception ex) when (IsExternalApiFailure(ex))
+        {
+            throw new TmdbUnavailableException(
+                "O serviço do TMDb está temporariamente indisponível. Erro ao obter filmes populares.",
+                ex);
+        }
+    }
 
-                // Fallback para EUA (US)
-                var usResult = response.Results.FirstOrDefault(r => r.Iso3166.Equals("US", StringComparison.OrdinalIgnoreCase));
-                if (usResult != null)
-                {
-                    var cert = usResult.ReleaseDates.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d.Certification))?.Certification;
-                    if (!string.IsNullOrWhiteSpace(cert))
-                    {
-                        return MapUsCertificationToBr(cert);
-                    }
-                }
-
-                return "Livre";
-            }
-            catch
+    public async Task<string> GetReleaseDateCertificationAsync(int tmdbId)
+    {
+        try
+        {
+            var response = await GetJsonAsync<TmdbReleaseDatesResponse>(
+                BuildUrl($"movie/{tmdbId}/release_dates"));
+            if (response == null)
             {
                 return "Livre";
             }
-        }
 
-        private static string MapUsCertificationToBr(string cert)
+            var brResult = response.Results.FirstOrDefault(result =>
+                result.Iso3166.Equals("BR", StringComparison.OrdinalIgnoreCase));
+            var certification = brResult?.ReleaseDates
+                .FirstOrDefault(date => !string.IsNullOrWhiteSpace(date.Certification))
+                ?.Certification;
+            if (!string.IsNullOrWhiteSpace(certification))
+            {
+                return certification;
+            }
+
+            var usResult = response.Results.FirstOrDefault(result =>
+                result.Iso3166.Equals("US", StringComparison.OrdinalIgnoreCase));
+            certification = usResult?.ReleaseDates
+                .FirstOrDefault(date => !string.IsNullOrWhiteSpace(date.Certification))
+                ?.Certification;
+
+            return !string.IsNullOrWhiteSpace(certification)
+                ? MapUsCertificationToBr(certification)
+                : "Livre";
+        }
+        catch (Exception ex) when (IsExternalApiFailure(ex))
         {
-            return cert.ToUpperInvariant() switch
-            {
-                "G" => "Livre",
-                "PG" => "Livre",
-                "PG-13" => "12",
-                "R" => "16",
-                "NC-17" => "18",
-                _ => "Livre"
-            };
+            return "Livre";
         }
+    }
 
-        private string BuildUrl(string path, Dictionary<string, string>? queryParams = null)
+    private async Task<T?> GetJsonAsync<T>(string url)
+    {
+        using var response = await _httpClient.GetAsync(url);
+        if (response.Headers.Contains(TmdbHttpClientBuilderExtensions.FallbackHeaderName))
         {
-            var baseUrl = _settings.BaseUrl.TrimEnd('/');
-            var url = $"{baseUrl}/{path.TrimStart('/')}";
-            var queries = new List<string>();
-
-            // Se for chave v3 curta, adicionamos na query string.
-            // Se for token v4 longo, ele vai no Header de autorização.
-            bool isV4 = !string.IsNullOrEmpty(_settings.ApiKey) && _settings.ApiKey.Length > 50;
-            if (!isV4 && !string.IsNullOrEmpty(_settings.ApiKey))
-            {
-                queries.Add($"api_key={_settings.ApiKey}");
-            }
-
-            if (queryParams != null)
-            {
-                foreach (var param in queryParams)
-                {
-                    queries.Add($"{param.Key}={Uri.EscapeDataString(param.Value)}");
-                }
-            }
-
-            if (queries.Count > 0)
-            {
-                url += "?" + string.Join("&", queries);
-            }
-
-            return url;
+            return default;
         }
+
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > MaximumJsonResponseBytes)
+        {
+            throw new JsonException("A resposta JSON do TMDb excedeu o limite permitido.");
+        }
+
+        await response.Content.LoadIntoBufferAsync(MaximumJsonResponseBytes);
+        var json = await response.Content.ReadAsStringAsync();
+        return string.IsNullOrWhiteSpace(json)
+            ? default
+            : JsonConvert.DeserializeObject<T>(json, JsonSettings);
+    }
+
+    private static TmdbVideo? FindTrailer(IEnumerable<TmdbVideo>? videos)
+    {
+        if (videos == null)
+        {
+            return null;
+        }
+
+        return videos.FirstOrDefault(video =>
+                   video.Site.Equals("YouTube", StringComparison.OrdinalIgnoreCase)
+                   && video.Type.Equals("Trailer", StringComparison.OrdinalIgnoreCase))
+               ?? videos.FirstOrDefault(video =>
+                   video.Site.Equals("YouTube", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsExternalApiFailure(Exception exception)
+    {
+        return exception is HttpRequestException or TaskCanceledException or JsonException;
+    }
+
+    private static string MapUsCertificationToBr(string certification)
+    {
+        return certification.ToUpperInvariant() switch
+        {
+            "G" => "Livre",
+            "PG" => "Livre",
+            "PG-13" => "12",
+            "R" => "16",
+            "NC-17" => "18",
+            _ => "Livre"
+        };
+    }
+
+    private string BuildUrl(string path, IReadOnlyDictionary<string, string>? queryParams = null)
+    {
+        var url = $"{_settings.BaseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+        var queries = new List<string>();
+
+        var isV4Token = !string.IsNullOrEmpty(_settings.ApiKey) && _settings.ApiKey.Length > 50;
+        if (!isV4Token && !string.IsNullOrEmpty(_settings.ApiKey))
+        {
+            queries.Add($"api_key={Uri.EscapeDataString(_settings.ApiKey)}");
+        }
+
+        if (queryParams != null)
+        {
+            queries.AddRange(queryParams.Select(parameter =>
+                $"{Uri.EscapeDataString(parameter.Key)}={Uri.EscapeDataString(parameter.Value)}"));
+        }
+
+        return queries.Count > 0 ? $"{url}?{string.Join("&", queries)}" : url;
     }
 }

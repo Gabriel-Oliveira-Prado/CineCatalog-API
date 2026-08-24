@@ -45,7 +45,12 @@ namespace CineCatalog_API.Extensions
 
             // TMDb Integration Services
             services.Configure<TmdbSettings>(configuration.GetSection("Tmdb"));
-            services.AddHttpClient<ITmdbClient, TmdbClient>();
+            var tmdbResilienceSettings = configuration
+                .GetSection(TmdbResilienceSettings.SectionName)
+                .Get<TmdbResilienceSettings>() ?? new TmdbResilienceSettings();
+
+            services.AddHttpClient<ITmdbClient, TmdbClient>()
+                .AddTmdbResilienceHandler(tmdbResilienceSettings);
             services.AddScoped<IMovieCatalogSyncService, MovieCatalogSyncService>();
 
             // Security Helpers
