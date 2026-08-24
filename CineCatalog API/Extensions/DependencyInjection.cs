@@ -5,14 +5,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using System;
 using System.Text;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using CineCatalog_API.Domain.Interfaces;
 using CineCatalog_API.Infrastructure.Data;
 using CineCatalog_API.Infrastructure.Repositories;
 using CineCatalog_API.Infrastructure.Security;
 using CineCatalog_API.Application.Interfaces;
 using CineCatalog_API.Application.Services;
-using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Infrastructure.ExternalServices.Tmdb;
 
 namespace CineCatalog_API.Extensions
@@ -50,16 +52,17 @@ namespace CineCatalog_API.Extensions
             services.AddScoped<IPasswordHasher, PasswordHasher>();
             services.AddScoped<ITokenService, TokenService>();
 
-            // AutoMapper
-            services.AddAutoMapper(typeof(MappingProfile).Assembly);
-
             // FluentValidation
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
             // JWT Authentication
-            var keyString = configuration["Jwt:Key"] 
-                ?? throw new InvalidOperationException("JWT Secret Key 'Jwt:Key' is not configured.");
-            var key = Encoding.ASCII.GetBytes(keyString);
+            var keyString = configuration["Jwt:Key"];
+            if (string.IsNullOrWhiteSpace(keyString) || Encoding.UTF8.GetByteCount(keyString) < 32)
+            {
+                throw new InvalidOperationException("JWT Secret Key 'Jwt:Key' must contain at least 32 bytes and come from a secret store.");
+            }
+
+            var key = Encoding.UTF8.GetBytes(keyString);
 
             services.AddAuthentication(options =>
             {
@@ -68,8 +71,8 @@ namespace CineCatalog_API.Extensions
             })
             .AddJwtBearer(options =>
             {
-                options.RequireHttpsMetadata = false; 
-                options.SaveToken = true;
+                options.RequireHttpsMetadata = true;
+                options.SaveToken = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuerSigningKey = true,
@@ -79,8 +82,53 @@ namespace CineCatalog_API.Extensions
                     ValidateAudience = true,
                     ValidAudience = configuration["Jwt:Audience"],
                     ValidateLifetime = true,
-                    ClockSkew = TimeSpan.Zero 
+                    ClockSkew = TimeSpan.Zero,
+                    ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
                 };
+
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        var authorization = context.Request.Headers.Authorization.ToString();
+                        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                            && context.Request.Cookies.TryGetValue(AuthCookieNames.AccessToken, out var accessToken))
+                        {
+                            context.Token = accessToken;
+                        }
+
+                        return Task.CompletedTask;
+                    },
+                    OnTokenValidated = async context =>
+                    {
+                        var userIdValue = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                        var sessionHash = context.Principal?.FindFirst(AuthClaimNames.SessionHash)?.Value;
+                        if (!Guid.TryParse(userIdValue, out var userId) || string.IsNullOrEmpty(sessionHash))
+                        {
+                            context.Fail("Invalid session.");
+                            return;
+                        }
+
+                        var userRepository = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+                        var user = await userRepository.GetByIdAsync(userId);
+                        if (user == null || !user.IsActive || string.IsNullOrEmpty(user.RefreshToken)
+                            || user.RefreshTokenExpiry is null || user.RefreshTokenExpiry <= DateTime.UtcNow
+                            || !CryptographicOperations.FixedTimeEquals(
+                                Encoding.UTF8.GetBytes(sessionHash),
+                                Encoding.UTF8.GetBytes(user.RefreshToken)))
+                        {
+                            context.Fail("Session revoked.");
+                        }
+                    }
+                };
+            });
+
+            // New endpoints are private unless they explicitly opt out with [AllowAnonymous].
+            services.AddAuthorization(options =>
+            {
+                options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                    .RequireAuthenticatedUser()
+                    .Build();
             });
 
             return services;

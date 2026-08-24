@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoMapper;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
 
@@ -17,20 +17,17 @@ namespace CineCatalog_API.Application.Services
         private readonly IMovieRepository _movieRepository;
         private readonly IUserRepository _userRepository;
         private readonly IReviewRepository _reviewRepository;
-        private readonly IMapper _mapper;
 
         public FavoriteService(
             IFavoriteRepository favoriteRepository,
             IMovieRepository movieRepository,
             IUserRepository userRepository,
-            IReviewRepository reviewRepository,
-            IMapper mapper)
+            IReviewRepository reviewRepository)
         {
             _favoriteRepository = favoriteRepository;
             _movieRepository = movieRepository;
             _userRepository = userRepository;
             _reviewRepository = reviewRepository;
-            _mapper = mapper;
         }
 
         public async Task AddAsync(Guid userId, Guid movieId)
@@ -82,7 +79,7 @@ namespace CineCatalog_API.Application.Services
             }
 
             var movies = await _favoriteRepository.GetUserFavoritesAsync(userId);
-            var responses = _mapper.Map<List<MovieResponse>>(movies);
+            var responses = movies.Select(EntityMapper.ToResponse).ToList();
             var reviewsByMovie = (await _reviewRepository.GetByUserIdAsync(userId))
                 .GroupBy(review => review.MovieId)
                 .ToDictionary(group => group.Key, group => group.First().Rating);

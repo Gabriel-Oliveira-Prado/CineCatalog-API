@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoMapper;
 using Microsoft.Extensions.Options;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
 using CineCatalog_API.Infrastructure.ExternalServices.Tmdb;
@@ -18,20 +18,17 @@ namespace CineCatalog_API.Application.Services
         private readonly IMovieRepository _movieRepository;
         private readonly IGenreRepository _genreRepository;
         private readonly ITmdbClient _tmdbClient;
-        private readonly IMapper _mapper;
         private readonly TmdbSettings _tmdbSettings;
 
         public MovieCatalogSyncService(
             IMovieRepository movieRepository,
             IGenreRepository genreRepository,
             ITmdbClient tmdbClient,
-            IMapper mapper,
             IOptions<TmdbSettings> tmdbSettings)
         {
             _movieRepository = movieRepository;
             _genreRepository = genreRepository;
             _tmdbClient = tmdbClient;
-            _mapper = mapper;
             _tmdbSettings = tmdbSettings.Value;
         }
 
@@ -47,7 +44,7 @@ namespace CineCatalog_API.Application.Services
             // Se encontrou pelo menos 5 resultados localmente, retorna direto (cache-aside)
             if (totalCount >= 5)
             {
-                return _mapper.Map<List<MovieResponse>>(localMovies.ToList());
+                return localMovies.Select(EntityMapper.ToResponse).ToList();
             }
 
             // 2. Busca no TMDb caso tenha poucos resultados localmente (< 5) para enriquecer o catálogo
@@ -66,7 +63,7 @@ namespace CineCatalog_API.Application.Services
                 }
             }
 
-            return _mapper.Map<List<MovieResponse>>(mergedMovies);
+            return mergedMovies.Select(EntityMapper.ToResponse).ToList();
         }
 
         public async Task<List<MovieResponse>> GetTrendingMoviesAsync()
@@ -76,7 +73,7 @@ namespace CineCatalog_API.Application.Services
 
             var importedMovies = await ImportMoviesFromTmdbInParallelAsync(resultsToImport);
 
-            return _mapper.Map<List<MovieResponse>>(importedMovies);
+            return importedMovies.Select(EntityMapper.ToResponse).ToList();
         }
 
         private async Task<List<Movie>> ImportMoviesFromTmdbInParallelAsync(List<TmdbSearchResult> results)

@@ -26,6 +26,11 @@ namespace CineCatalog_API.Infrastructure.Repositories
             return await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email.ToLower());
         }
 
+        public async Task<User?> GetByRefreshTokenHashAsync(string refreshTokenHash)
+        {
+            return await _context.Users.SingleOrDefaultAsync(u => u.RefreshToken == refreshTokenHash);
+        }
+
         public async Task AddAsync(User user)
         {
             await _context.Users.AddAsync(user);

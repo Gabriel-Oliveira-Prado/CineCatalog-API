@@ -12,6 +12,8 @@ using System;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
 // Configure Serilog from appsettings.json
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
@@ -30,7 +32,8 @@ builder.Services.AddCors(options =>
         var frontendUrl = builder.Configuration["FrontendUrl"] ?? "http://localhost:52011";
         policy.WithOrigins(frontendUrl)
               .AllowAnyMethod()
-              .AllowAnyHeader();
+              .AllowAnyHeader()
+              .AllowCredentials();
     });
 });
 
@@ -53,7 +56,7 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
-// Configure Custom Dependency Injection (Database, Repositories, Services, JWT, AutoMapper, FluentValidation)
+// Configure Custom Dependency Injection (Database, Repositories, Services, JWT, FluentValidation)
 builder.Services.AddApplicationServices(builder.Configuration);
 
 // Configure Swagger
@@ -71,9 +74,28 @@ if (app.Environment.IsDevelopment())
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "CineCatalog API v1");
     });
 }
+else
+{
+    app.UseHsts();
+}
 
 // Global Exception Handler Middleware
 app.UseMiddleware<GlobalExceptionMiddleware>();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers.Append("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    }
+
+    await next();
+});
 
 app.UseHttpsRedirection();
 app.UseCors("DefaultPolicy");
@@ -86,11 +108,12 @@ app.UseAuthorization();
 app.MapControllers();
 
 // Redirect Root URL to Swagger UI
-app.MapGet("/", () => Results.Redirect("/swagger"));
+app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous();
 
 // Apply database migrations and seed data
-using (var scope = app.Services.CreateScope())
+if (!app.Environment.IsEnvironment("Testing"))
 {
+    using var scope = app.Services.CreateScope();
     var services = scope.ServiceProvider;
     try
     {
@@ -116,3 +139,5 @@ finally
 {
     Log.CloseAndFlush();
 }
+
+public partial class Program;

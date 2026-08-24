@@ -1,15 +1,17 @@
 using System;
 using System.Threading.Tasks;
-using AutoMapper;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
 using Moq;
 using Xunit;
 using FluentAssertions;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
-using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Application.Services;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
+using Microsoft.Extensions.Configuration;
 
 namespace CineCatalog.Tests.Services
 {
@@ -18,7 +20,6 @@ namespace CineCatalog.Tests.Services
         private readonly Mock<IUserRepository> _userRepositoryMock;
         private readonly Mock<IPasswordHasher> _passwordHasherMock;
         private readonly Mock<ITokenService> _tokenServiceMock;
-        private readonly IMapper _mapper;
         private readonly AuthService _authService;
 
         public AuthServiceTests()
@@ -27,18 +28,93 @@ namespace CineCatalog.Tests.Services
             _passwordHasherMock = new Mock<IPasswordHasher>();
             _tokenServiceMock = new Mock<ITokenService>();
 
-            var mappingConfig = new MapperConfiguration(mc =>
-            {
-                mc.AddProfile(new MappingProfile());
-            });
-            _mapper = mappingConfig.CreateMapper();
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Jwt:RefreshTokenDurationInDays"] = "7"
+                })
+                .Build();
+
+            _tokenServiceMock
+                .Setup(t => t.GetAccessTokenExpirationUtc())
+                .Returns(() => DateTime.UtcNow.AddMinutes(15));
 
             _authService = new AuthService(
                 _userRepositoryMock.Object,
                 _passwordHasherMock.Object,
                 _tokenServiceMock.Object,
-                _mapper
+                configuration
             );
+        }
+
+        [Fact]
+        public async Task RefreshTokenAsync_ShouldRotateTokenAndPersistOnlyHash()
+        {
+            var oldRefreshToken = "old-refresh-token";
+            var user = new User
+            {
+                Id = Guid.NewGuid(),
+                IsActive = true,
+                RefreshToken = HashToken(oldRefreshToken),
+                RefreshTokenExpiry = DateTime.UtcNow.AddDays(1)
+            };
+
+            _userRepositoryMock
+                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(oldRefreshToken)))
+                .ReturnsAsync(user);
+            _tokenServiceMock.Setup(t => t.GenerateAccessToken(user)).Returns("new-access-token");
+            _tokenServiceMock.Setup(t => t.GenerateRefreshToken()).Returns("new-refresh-token");
+
+            var result = await _authService.RefreshTokenAsync(oldRefreshToken);
+
+            result.AccessToken.Should().Be("new-access-token");
+            result.RefreshToken.Should().Be("new-refresh-token");
+            user.RefreshToken.Should().Be(HashToken("new-refresh-token"));
+            user.RefreshToken.Should().NotBe("new-refresh-token");
+            _userRepositoryMock.Verify(r => r.UpdateAsync(user), Times.Once);
+        }
+
+        [Fact]
+        public async Task RefreshTokenAsync_ShouldRejectExpiredSession()
+        {
+            var refreshToken = "expired-refresh-token";
+            _userRepositoryMock
+                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(refreshToken)))
+                .ReturnsAsync(new User
+                {
+                    IsActive = true,
+                    RefreshTokenExpiry = DateTime.UtcNow.AddSeconds(-1)
+                });
+
+            Func<Task> act = () => _authService.RefreshTokenAsync(refreshToken);
+
+            await act.Should().ThrowAsync<UnauthorizedException>();
+            _userRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<User>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task RevokeSessionAsync_ShouldClearRefreshToken()
+        {
+            var refreshToken = "refresh-token-to-revoke";
+            var user = new User
+            {
+                RefreshToken = HashToken(refreshToken),
+                RefreshTokenExpiry = DateTime.UtcNow.AddDays(1)
+            };
+            _userRepositoryMock
+                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(refreshToken)))
+                .ReturnsAsync(user);
+
+            await _authService.RevokeSessionAsync(refreshToken);
+
+            user.RefreshToken.Should().BeNull();
+            user.RefreshTokenExpiry.Should().BeNull();
+            _userRepositoryMock.Verify(r => r.UpdateAsync(user), Times.Once);
+        }
+
+        private static string HashToken(string token)
+        {
+            return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
         }
 
         [Fact]
@@ -145,7 +221,9 @@ namespace CineCatalog.Tests.Services
             result.RefreshToken.Should().Be("refresh_token");
 
             _userRepositoryMock.Verify(r => r.UpdateAsync(It.Is<User>(u => 
-                u.RefreshToken == "refresh_token")), Times.Once);
+                u.RefreshToken != "refresh_token" &&
+                u.RefreshToken != null &&
+                u.RefreshToken.Length == 44)), Times.Once);
         }
 
         [Fact]

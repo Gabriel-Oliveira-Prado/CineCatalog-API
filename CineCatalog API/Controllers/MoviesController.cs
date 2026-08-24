@@ -13,6 +13,7 @@ using CineCatalog_API.Application.Interfaces;
 namespace CineCatalog_API.Controllers
 {
     [ApiController]
+    [Authorize]
     [Route("api/[controller]")]
     public class MoviesController : ControllerBase
     {
@@ -43,6 +44,7 @@ namespace CineCatalog_API.Controllers
         /// Lista os filmes cadastrados com paginação, filtros e ordenação.
         /// </summary>
         [HttpGet]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(PagedResult<MovieResponse>))]
         public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams)
         {
@@ -66,6 +68,7 @@ namespace CineCatalog_API.Controllers
         /// Obtém a lista dos filmes mais populares e em alta na semana a partir do TMDb.
         /// </summary>
         [HttpGet("trending")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<MovieResponse>))]
         public async Task<IActionResult> GetTrending()
         {
@@ -77,6 +80,7 @@ namespace CineCatalog_API.Controllers
         /// Obtém os detalhes completos de um filme por ID, incluindo avaliações.
         /// </summary>
         [HttpGet("{id:guid}")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(MovieDetailResponse))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetById([FromRoute] Guid id)
@@ -90,6 +94,7 @@ namespace CineCatalog_API.Controllers
         /// A consulta é adiada até esta rota ser chamada para não atrasar o carregamento do filme.
         /// </summary>
         [HttpGet("{id:guid}/streaming-platforms")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(StreamingAvailabilityResponse))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetStreamingPlatforms([FromRoute] Guid id)
@@ -185,6 +190,7 @@ namespace CineCatalog_API.Controllers
         /// Recupera a lista de avaliações de um filme específico.
         /// </summary>
         [HttpGet("{id:guid}/reviews")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ReviewResponse>))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetReviews([FromRoute] Guid id)

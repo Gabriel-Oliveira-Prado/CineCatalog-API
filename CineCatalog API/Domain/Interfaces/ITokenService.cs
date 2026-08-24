@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CineCatalog_API.Domain.Entities;
 
 namespace CineCatalog_API.Domain.Interfaces
@@ -7,6 +6,6 @@ namespace CineCatalog_API.Domain.Interfaces
     {
         string GenerateAccessToken(User user);
         string GenerateRefreshToken();
-        ClaimsPrincipal? GetPrincipalFromExpiredToken(string token);
+        DateTime GetAccessTokenExpirationUtc();
     }
 }

@@ -74,7 +74,7 @@ flowchart TB
         direction TB
         MW["Middlewares<br/>GlobalException · Idempotency · RateLimiter"]
         CTRL["Controllers<br/>Auth · Movies · Genres · Favorites · ApiKeys"]
-        APP["Application<br/>Services · DTOs · FluentValidation · AutoMapper"]
+        APP["Application<br/>Services · DTOs · FluentValidation · mapeamento explícito"]
         DOM["Domain<br/>Entities · Interfaces (contratos)"]
         INFRA["Infrastructure<br/>EF Core Repositories · Security · TmdbClient"]
 
@@ -104,7 +104,7 @@ flowchart TB
 | Camada | Responsabilidade | Principais pastas/arquivos |
 |---|---|---|
 | **Domain** | Entidades e contratos, sem dependência de frameworks | `Domain/Entities`, `Domain/Interfaces` |
-| **Application** | Casos de uso, DTOs, validação (FluentValidation), mapeamento (AutoMapper) | `Application/Services`, `Application/DTOs`, `Application/Validators` |
+| **Application** | Casos de uso, DTOs, validação (FluentValidation) e mapeamento explícito | `Application/Services`, `Application/DTOs`, `Application/Validators`, `Application/Mappings` |
 | **Infrastructure** | Acesso a dados (EF Core), segurança (BCrypt/JWT), integração TMDb | `Infrastructure/Data`, `Infrastructure/Security`, `Infrastructure/ExternalServices/Tmdb` |
 | **Controllers** | Pontos de entrada HTTP, sem lógica de negócio | `Controllers/*.cs` |
 | **Middlewares** | Cross-cutting: exceções, idempotência, rate limit | `Middlewares/*.cs` |

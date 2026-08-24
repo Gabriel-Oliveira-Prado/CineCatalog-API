@@ -1,12 +1,10 @@
-version: '3.8'
-
 services:
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: cinecatalog-db
     environment:
       - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=CineCatalogPass_123!
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Configure MSSQL_SA_PASSWORD in .env}
     ports:
       - "1433:1433"
     volumes:
@@ -23,11 +21,12 @@ services:
       - "8081:8081"
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - ConnectionStrings__DefaultConnection=Server=db;Database=CineCatalogDb;User Id=sa;Password=CineCatalogPass_123!;TrustServerCertificate=True
-      - Jwt__Key=CineCatalogSuperSecretSecurityKey2026_ForDevelopmentOnly!
+      - ConnectionStrings__DefaultConnection=Server=db;Database=CineCatalogDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Configure MSSQL_SA_PASSWORD in .env};TrustServerCertificate=True
+      - Jwt__Key=${CINECATALOG_JWT_KEY:?Configure CINECATALOG_JWT_KEY in .env}
       - Jwt__Issuer=CineCatalogAPI
       - Jwt__Audience=CineCatalogClient
       - Jwt__DurationInMinutes=15
+      - Jwt__RefreshTokenDurationInDays=7
     depends_on:
       - db
 

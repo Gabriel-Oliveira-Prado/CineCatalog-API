@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using AutoMapper;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
 
@@ -13,12 +13,10 @@ namespace CineCatalog_API.Application.Services
     public class GenreService : IGenreService
     {
         private readonly IGenreRepository _genreRepository;
-        private readonly IMapper _mapper;
 
-        public GenreService(IGenreRepository genreRepository, IMapper mapper)
+        public GenreService(IGenreRepository genreRepository)
         {
             _genreRepository = genreRepository;
-            _mapper = mapper;
         }
 
         public async Task<GenreResponse> CreateAsync(GenreCreateRequest request)
@@ -37,13 +35,13 @@ namespace CineCatalog_API.Application.Services
 
             await _genreRepository.AddAsync(genre);
 
-            return _mapper.Map<GenreResponse>(genre);
+            return EntityMapper.ToResponse(genre);
         }
 
         public async Task<IEnumerable<GenreResponse>> GetAllAsync()
         {
             var genres = await _genreRepository.GetAllAsync();
-            return _mapper.Map<IEnumerable<GenreResponse>>(genres);
+            return genres.Select(EntityMapper.ToResponse);
         }
 
         public async Task<GenreResponse> GetByIdAsync(Guid id)
@@ -54,7 +52,7 @@ namespace CineCatalog_API.Application.Services
                 throw new NotFoundException("Gênero não encontrado.");
             }
 
-            return _mapper.Map<GenreResponse>(genre);
+            return EntityMapper.ToResponse(genre);
         }
 
         public async Task<GenreResponse> UpdateAsync(Guid id, GenreUpdateRequest request)
@@ -74,7 +72,7 @@ namespace CineCatalog_API.Application.Services
             genre.Name = request.Name;
             await _genreRepository.UpdateAsync(genre);
 
-            return _mapper.Map<GenreResponse>(genre);
+            return EntityMapper.ToResponse(genre);
         }
 
         public async Task DeleteAsync(Guid id)

@@ -2,11 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoMapper;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
 
@@ -18,25 +18,22 @@ namespace CineCatalog_API.Application.Services
         private readonly IGenreRepository _genreRepository;
         private readonly IReviewRepository _reviewRepository;
         private readonly IUserRepository _userRepository;
-        private readonly IMapper _mapper;
 
         public MovieService(
             IMovieRepository movieRepository,
             IGenreRepository genreRepository,
             IReviewRepository reviewRepository,
-            IUserRepository userRepository,
-            IMapper mapper)
+            IUserRepository userRepository)
         {
             _movieRepository = movieRepository;
             _genreRepository = genreRepository;
             _reviewRepository = reviewRepository;
             _userRepository = userRepository;
-            _mapper = mapper;
         }
 
         public async Task<MovieDetailResponse> CreateAsync(MovieCreateRequest request)
         {
-            var movie = _mapper.Map<Movie>(request);
+            var movie = EntityMapper.ToEntity(request);
             movie.Id = Guid.NewGuid();
             movie.CreatedAt = DateTime.UtcNow;
             movie.UpdatedAt = DateTime.UtcNow;
@@ -53,7 +50,7 @@ namespace CineCatalog_API.Application.Services
             }
 
             await _movieRepository.AddAsync(movie);
-            return _mapper.Map<MovieDetailResponse>(movie);
+            return EntityMapper.ToDetailResponse(movie);
         }
 
         public async Task<PagedResult<MovieResponse>> GetFilteredAndPaginatedAsync(MovieQueryParameters queryParams, Guid? userId = null)
@@ -70,7 +67,7 @@ namespace CineCatalog_API.Application.Services
                 queryParams.SortBy,
                 queryParams.IsDescending);
 
-            var mappedMovies = _mapper.Map<List<MovieResponse>>(movies);
+            var mappedMovies = movies.Select(EntityMapper.ToResponse).ToList();
             if (userId.HasValue && mappedMovies.Count > 0)
             {
                 var reviewsByMovie = (await _reviewRepository.GetByUserIdAsync(userId.Value))
@@ -97,7 +94,7 @@ namespace CineCatalog_API.Application.Services
                 throw new NotFoundException("Filme não encontrado.");
             }
 
-            return _mapper.Map<MovieDetailResponse>(movie);
+            return EntityMapper.ToDetailResponse(movie);
         }
 
         public async Task<MovieDetailResponse> UpdateAsync(Guid id, MovieUpdateRequest request)
@@ -109,7 +106,7 @@ namespace CineCatalog_API.Application.Services
             }
 
             // Map standard properties over the entity
-            _mapper.Map(request, movie);
+            EntityMapper.Apply(request, movie);
             movie.UpdatedAt = DateTime.UtcNow;
 
             // Update genres relation
@@ -125,7 +122,7 @@ namespace CineCatalog_API.Application.Services
             }
 
             await _movieRepository.UpdateAsync(movie);
-            return _mapper.Map<MovieDetailResponse>(movie);
+            return EntityMapper.ToDetailResponse(movie);
         }
 
         public async Task DeleteAsync(Guid id)
@@ -184,7 +181,7 @@ namespace CineCatalog_API.Application.Services
 
             await _movieRepository.UpdateAsync(movie);
 
-            var response = _mapper.Map<ReviewResponse>(review);
+            var response = EntityMapper.ToResponse(review);
             return response;
         }
 
@@ -223,7 +220,7 @@ namespace CineCatalog_API.Application.Services
 
             await _movieRepository.UpdateAsync(movie);
 
-            return _mapper.Map<ReviewResponse>(review);
+            return EntityMapper.ToResponse(review);
         }
 
         public async Task DeleteReviewAsync(Guid movieId, Guid reviewId, Guid userId)
@@ -269,7 +266,7 @@ namespace CineCatalog_API.Application.Services
             }
 
             var reviews = await _reviewRepository.GetByMovieIdAsync(movieId);
-            return _mapper.Map<IEnumerable<ReviewResponse>>(reviews);
+            return reviews.Select(EntityMapper.ToResponse);
         }
     }
 }

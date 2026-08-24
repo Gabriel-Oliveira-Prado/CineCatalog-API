@@ -11,6 +11,7 @@ using CineCatalog_API.Application.Interfaces;
 namespace CineCatalog_API.Controllers
 {
     [ApiController]
+    [Authorize]
     [Route("api/[controller]")]
     public class GenresController : ControllerBase
     {
@@ -32,6 +33,7 @@ namespace CineCatalog_API.Controllers
         /// Lista todos os gêneros cadastrados.
         /// </summary>
         [HttpGet]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<GenreResponse>))]
         public async Task<IActionResult> GetAll()
         {
@@ -43,6 +45,7 @@ namespace CineCatalog_API.Controllers
         /// Obtém os detalhes de um gênero por ID.
         /// </summary>
         [HttpGet("{id:guid}")]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(GenreResponse))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetById([FromRoute] Guid id)

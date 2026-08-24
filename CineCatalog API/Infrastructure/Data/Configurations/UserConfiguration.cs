@@ -25,7 +25,11 @@ namespace CineCatalog_API.Infrastructure.Data.Configurations
                 .IsRequired();
 
             builder.Property(u => u.RefreshToken)
-                .HasMaxLength(500);
+                .HasMaxLength(64);
+
+            builder.HasIndex(u => u.RefreshToken)
+                .IsUnique()
+                .HasFilter("[RefreshToken] IS NOT NULL");
 
             builder.Property(u => u.CreatedAt)
                 .IsRequired();

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -23,23 +24,25 @@ namespace CineCatalog_API.Infrastructure.Security
         {
             var tokenHandler = new JwtSecurityTokenHandler();
             var keyString = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("JWT Secret Key is not configured.");
-            var key = Encoding.ASCII.GetBytes(keyString);
+            var key = Encoding.UTF8.GetBytes(keyString);
 
             var claims = new[]
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
                 new Claim(ClaimTypes.Name, user.Name),
-                new Claim(ClaimTypes.Email, user.Email)
+                new Claim(ClaimTypes.Email, user.Email),
+                new Claim(
+                    AuthClaimNames.SessionHash,
+                    user.RefreshToken ?? throw new InvalidOperationException("Cannot issue an access token without an active session."))
             };
 
             var issuer = _configuration["Jwt:Issuer"];
             var audience = _configuration["Jwt:Audience"];
-            var durationMinutes = double.Parse(_configuration["Jwt:DurationInMinutes"] ?? "15");
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claims),
-                Expires = DateTime.UtcNow.AddMinutes(durationMinutes),
+                Expires = GetAccessTokenExpirationUtc(),
                 SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature),
                 Issuer = issuer,
                 Audience = audience
@@ -57,28 +60,16 @@ namespace CineCatalog_API.Infrastructure.Security
             return Convert.ToBase64String(randomNumber);
         }
 
-        public ClaimsPrincipal? GetPrincipalFromExpiredToken(string token)
+        public DateTime GetAccessTokenExpirationUtc()
         {
-            var keyString = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("JWT Secret Key is not configured.");
-            var tokenValidationParameters = new TokenValidationParameters
+            var configuredDuration = _configuration["Jwt:DurationInMinutes"] ?? "15";
+            if (!double.TryParse(configuredDuration, NumberStyles.Float, CultureInfo.InvariantCulture, out var durationMinutes)
+                || durationMinutes <= 0)
             {
-                ValidateAudience = false,
-                ValidateIssuer = false,
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyString)),
-                ValidateLifetime = false // Critical: We want to inspect claims of an expired token
-            };
-
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var principal = tokenHandler.ValidateToken(token, tokenValidationParameters, out SecurityToken securityToken);
-            
-            if (securityToken is not JwtSecurityToken jwtSecurityToken || 
-                !jwtSecurityToken.Header.Alg.Equals(SecurityAlgorithms.HmacSha256, StringComparison.InvariantCultureIgnoreCase))
-            {
-                throw new SecurityTokenException("Invalid token algorithm.");
+                throw new InvalidOperationException("Jwt:DurationInMinutes must be a positive number.");
             }
 
-            return principal;
+            return DateTime.UtcNow.AddMinutes(durationMinutes);
         }
     }
 }

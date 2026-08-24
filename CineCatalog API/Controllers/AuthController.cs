@@ -1,47 +1,46 @@
-using System;
 using System.Security.Claims;
-using System.Threading.Tasks;
+using CineCatalog_API.Application.DTOs;
+using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Infrastructure.Security;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using CineCatalog_API.Application.DTOs;
-using CineCatalog_API.Application.Interfaces;
 
 namespace CineCatalog_API.Controllers
 {
     [ApiController]
+    [Authorize]
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {
+        public const string AccessTokenCookieName = AuthCookieNames.AccessToken;
+        public const string RefreshTokenCookieName = AuthCookieNames.RefreshToken;
+
         private readonly IAuthService _authService;
         private readonly IValidator<UserRegisterRequest> _registerValidator;
         private readonly IValidator<UserLoginRequest> _loginValidator;
         private readonly IValidator<UserUpdateProfileRequest> _profileValidator;
         private readonly IValidator<ChangePasswordRequest> _changePasswordValidator;
-        private readonly IValidator<RefreshTokenRequest> _refreshTokenValidator;
 
         public AuthController(
             IAuthService authService,
             IValidator<UserRegisterRequest> registerValidator,
             IValidator<UserLoginRequest> loginValidator,
             IValidator<UserUpdateProfileRequest> profileValidator,
-            IValidator<ChangePasswordRequest> changePasswordValidator,
-            IValidator<RefreshTokenRequest> refreshTokenValidator)
+            IValidator<ChangePasswordRequest> changePasswordValidator)
         {
             _authService = authService;
             _registerValidator = registerValidator;
             _loginValidator = loginValidator;
             _profileValidator = profileValidator;
             _changePasswordValidator = changePasswordValidator;
-            _refreshTokenValidator = refreshTokenValidator;
         }
 
-        /// <summary>
-        /// Cadastra um novo usuário no sistema.
-        /// </summary>
+        /// <summary>Cadastra um novo usuário no sistema.</summary>
         [HttpPost("register")]
+        [AllowAnonymous]
         [EnableRateLimiting("auth-limiter")]
         [ProducesResponseType(StatusCodes.Status201Created, Type = typeof(UserResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -58,12 +57,11 @@ namespace CineCatalog_API.Controllers
             return CreatedAtAction(nameof(Register), new { id = response.Id }, response);
         }
 
-        /// <summary>
-        /// Realiza a autenticação de um usuário.
-        /// </summary>
+        /// <summary>Autentica e cria uma sessão em cookies seguros.</summary>
         [HttpPost("login")]
+        [AllowAnonymous]
         [EnableRateLimiting("auth-limiter")]
-        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TokenResponse))]
+        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(SessionResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Login([FromBody] UserLoginRequest request)
@@ -74,53 +72,55 @@ namespace CineCatalog_API.Controllers
                 return BadRequest(validationResult.ToDictionary());
             }
 
-            var response = await _authService.LoginAsync(request);
-            return Ok(response);
+            var tokens = await _authService.LoginAsync(request);
+            WriteSessionCookies(tokens);
+            return Ok(ToSessionResponse(tokens));
         }
 
-        /// <summary>
-        /// Renovará o token de acesso (JWT) expirado utilizando o Refresh Token.
-        /// </summary>
+        /// <summary>Renova a sessão usando o refresh token HttpOnly.</summary>
         [HttpPost("refresh")]
-        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(TokenResponse))]
+        [AllowAnonymous]
+        [EnableRateLimiting("auth-limiter")]
+        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(SessionResponse))]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request)
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+        public async Task<IActionResult> Refresh()
         {
-            var validationResult = await _refreshTokenValidator.ValidateAsync(request);
-            if (!validationResult.IsValid)
-            {
-                return BadRequest(validationResult.ToDictionary());
-            }
-
-            var response = await _authService.RefreshTokenAsync(request);
-            return Ok(response);
+            var refreshToken = Request.Cookies[RefreshTokenCookieName] ?? string.Empty;
+            var tokens = await _authService.RefreshTokenAsync(refreshToken);
+            WriteSessionCookies(tokens);
+            return Ok(ToSessionResponse(tokens));
         }
 
-        /// <summary>
-        /// Retorna os dados do perfil do usuário autenticado. (Requer Autenticação)
-        /// </summary>
+        /// <summary>Revoga a sessão no servidor e remove os cookies de autenticação.</summary>
+        [HttpPost("logout")]
+        [AllowAnonymous]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        public async Task<IActionResult> Logout()
+        {
+            await _authService.RevokeSessionAsync(Request.Cookies[RefreshTokenCookieName]);
+            DeleteSessionCookies();
+            SetNoStoreHeaders();
+            return NoContent();
+        }
+
+        /// <summary>Retorna os dados do usuário autenticado.</summary>
         [HttpGet("me")]
-        [Authorize]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UserResponse))]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetProfile()
         {
-            var userIdString = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrEmpty(userIdString) || !Guid.TryParse(userIdString, out Guid userId))
+            if (!TryGetUserId(out var userId))
             {
                 return Unauthorized("Usuário não autenticado ou inválido.");
             }
 
-            var response = await _authService.GetProfileAsync(userId);
-            return Ok(response);
+            return Ok(await _authService.GetProfileAsync(userId));
         }
 
-        /// <summary>
-        /// Atualiza os dados do perfil do usuário autenticado (nome e e-mail). (Requer Autenticação)
-        /// </summary>
+        /// <summary>Atualiza nome, e-mail e avatar do usuário autenticado.</summary>
         [HttpPut("me")]
-        [Authorize]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UserResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -134,21 +134,16 @@ namespace CineCatalog_API.Controllers
                 return BadRequest(validationResult.ToDictionary());
             }
 
-            var userIdString = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrEmpty(userIdString) || !Guid.TryParse(userIdString, out Guid userId))
+            if (!TryGetUserId(out var userId))
             {
                 return Unauthorized("Usuário não autenticado ou inválido.");
             }
 
-            var response = await _authService.UpdateProfileAsync(userId, request);
-            return Ok(response);
+            return Ok(await _authService.UpdateProfileAsync(userId, request));
         }
 
-        /// <summary>
-        /// Altera a senha do usuário autenticado. (Requer Autenticação)
-        /// </summary>
+        /// <summary>Altera a senha e encerra a sessão atual.</summary>
         [HttpPut("change-password")]
-        [Authorize]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -161,34 +156,87 @@ namespace CineCatalog_API.Controllers
                 return BadRequest(validationResult.ToDictionary());
             }
 
-            var userIdString = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrEmpty(userIdString) || !Guid.TryParse(userIdString, out Guid userId))
+            if (!TryGetUserId(out var userId))
             {
                 return Unauthorized("Usuário não autenticado ou inválido.");
             }
 
             await _authService.ChangePasswordAsync(userId, request);
-            return Ok(new { message = "Senha alterada com sucesso." });
+            DeleteSessionCookies();
+            return Ok(new { message = "Senha alterada com sucesso. Faça login novamente." });
         }
 
-        /// <summary>
-        /// Exclui a conta do usuário autenticado. (Requer Autenticação)
-        /// </summary>
+        /// <summary>Exclui a conta do usuário autenticado.</summary>
         [HttpDelete("me")]
-        [Authorize]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteAccount()
         {
-            var userIdString = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrEmpty(userIdString) || !Guid.TryParse(userIdString, out Guid userId))
+            if (!TryGetUserId(out var userId))
             {
                 return Unauthorized("Usuário não autenticado ou inválido.");
             }
 
             await _authService.DeleteAccountAsync(userId);
+            DeleteSessionCookies();
             return Ok(new { message = "Conta excluída com sucesso." });
+        }
+
+        private bool TryGetUserId(out Guid userId)
+        {
+            var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            return Guid.TryParse(value, out userId);
+        }
+
+        private void WriteSessionCookies(TokenResponse tokens)
+        {
+            Response.Cookies.Append(
+                AccessTokenCookieName,
+                tokens.AccessToken,
+                CreateCookieOptions(tokens.AccessTokenExpiresAt));
+
+            Response.Cookies.Append(
+                RefreshTokenCookieName,
+                tokens.RefreshToken,
+                CreateCookieOptions(tokens.RefreshTokenExpiresAt));
+
+            SetNoStoreHeaders();
+        }
+
+        private void DeleteSessionCookies()
+        {
+            var options = CreateCookieOptions(DateTimeOffset.UnixEpoch.UtcDateTime);
+            Response.Cookies.Delete(AccessTokenCookieName, options);
+            Response.Cookies.Delete(RefreshTokenCookieName, options);
+        }
+
+        private static CookieOptions CreateCookieOptions(DateTime expiresAt)
+        {
+            return new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/",
+                Expires = new DateTimeOffset(DateTime.SpecifyKind(expiresAt, DateTimeKind.Utc)),
+                IsEssential = true
+            };
+        }
+
+        private static SessionResponse ToSessionResponse(TokenResponse tokens)
+        {
+            return new SessionResponse
+            {
+                AccessTokenExpiresAt = tokens.AccessTokenExpiresAt,
+                RefreshTokenExpiresAt = tokens.RefreshTokenExpiresAt
+            };
+        }
+
+        private void SetNoStoreHeaders()
+        {
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers.Pragma = "no-cache";
         }
     }
 }

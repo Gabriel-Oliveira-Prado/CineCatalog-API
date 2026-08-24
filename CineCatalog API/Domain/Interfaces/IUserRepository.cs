@@ -8,6 +8,7 @@ namespace CineCatalog_API.Domain.Interfaces
     {
         Task<User?> GetByIdAsync(Guid id);
         Task<User?> GetByEmailAsync(string email);
+        Task<User?> GetByRefreshTokenHashAsync(string refreshTokenHash);
         Task AddAsync(User user);
         Task UpdateAsync(User user);
         Task DeleteAsync(User user);

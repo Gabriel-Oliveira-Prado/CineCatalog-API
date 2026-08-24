@@ -207,8 +207,8 @@ namespace CineCatalog_API.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("RefreshToken")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime?>("RefreshTokenExpiry")
                         .HasColumnType("datetime2");
@@ -220,6 +220,10 @@ namespace CineCatalog_API.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("RefreshToken")
+                        .IsUnique()
+                        .HasFilter("[RefreshToken] IS NOT NULL");
 
                     b.ToTable("Users");
                 });

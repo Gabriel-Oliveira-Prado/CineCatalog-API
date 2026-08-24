@@ -1,11 +1,9 @@
 using System;
 using System.Threading.Tasks;
-using AutoMapper;
 using Moq;
 using Xunit;
 using FluentAssertions;
 using CineCatalog_API.Application.Exceptions;
-using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Application.Services;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.Interfaces;
@@ -18,7 +16,6 @@ namespace CineCatalog.Tests.Services
         private readonly Mock<IMovieRepository> _movieRepositoryMock;
         private readonly Mock<IUserRepository> _userRepositoryMock;
         private readonly Mock<IReviewRepository> _reviewRepositoryMock;
-        private readonly IMapper _mapper;
         private readonly FavoriteService _favoriteService;
 
         public FavoriteServiceTests()
@@ -28,18 +25,11 @@ namespace CineCatalog.Tests.Services
             _userRepositoryMock = new Mock<IUserRepository>();
             _reviewRepositoryMock = new Mock<IReviewRepository>();
 
-            var mappingConfig = new MapperConfiguration(mc =>
-            {
-                mc.AddProfile(new MappingProfile());
-            });
-            _mapper = mappingConfig.CreateMapper();
-
             _favoriteService = new FavoriteService(
                 _favoriteRepositoryMock.Object,
                 _movieRepositoryMock.Object,
                 _userRepositoryMock.Object,
-                _reviewRepositoryMock.Object,
-                _mapper
+                _reviewRepositoryMock.Object
             );
         }
 
