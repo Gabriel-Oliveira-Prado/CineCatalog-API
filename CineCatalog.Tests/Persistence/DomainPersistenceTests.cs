@@ -1,0 +1,210 @@
+using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Domain.Entities;
+using CineCatalog_API.Domain.ValueObjects;
+using CineCatalog_API.Infrastructure.Data;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CineCatalog.Tests.Persistence;
+
+public sealed class DomainPersistenceTests
+{
+    [Fact]
+    public async Task RichDomainModel_ShouldRoundTripThroughRelationalProvider()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var context = new CineCatalogDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+
+        var now = new DateTime(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
+        var userId = Guid.NewGuid();
+        var genreId = Guid.NewGuid();
+        var movieId = Guid.NewGuid();
+        var reviewId = Guid.NewGuid();
+        const string email = "persistence.user@example.com";
+
+        var user = User.Register(
+            userId,
+            "Persistence User",
+            EmailAddress.Create(email),
+            "persisted-password-hash",
+            now);
+        var genre = Genre.Create(genreId, "Drama");
+        var streamingCatalog = StreamingCatalog.Create(new[]
+        {
+            StreamingOffer.Create(
+                8,
+                "Netflix",
+                "Assinatura",
+                "https://www.netflix.com/title/example",
+                "/netflix-logo.png"),
+            StreamingOffer.Create(
+                337,
+                "Disney Plus",
+                "Assinatura",
+                "https://www.disneyplus.com/movies/example",
+                "/disney-logo.png")
+        });
+        var metadata = MovieMetadata.ForManual(
+            "Persistence Movie",
+            "Relational persistence test",
+            "A movie used to exercise the rich domain model.",
+            "Test Director",
+            "Test Actor",
+            2026,
+            120,
+            "12",
+            "https://images.example.com/poster.jpg",
+            "https://images.example.com/backdrop.jpg",
+            "https://videos.example.com/trailer",
+            2026);
+        var movie = Movie.CreateManual(movieId, metadata, new[] { genre }, streamingCatalog, now);
+        movie.AddReview(
+            reviewId,
+            userId,
+            ReviewScore.From(4),
+            "Persisted review",
+            now.AddMinutes(1));
+
+        context.AddRange(user, movie);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var reloadedMovie = await context.Movies
+            .Include(candidate => candidate.Genres)
+            .Include(candidate => candidate.Reviews)
+                .ThenInclude(review => review.User)
+            .SingleAsync(candidate => candidate.Id == movieId);
+
+        reloadedMovie.Should().NotBeSameAs(movie);
+        reloadedMovie.Genres.Should().ContainSingle();
+        var reloadedGenre = reloadedMovie.Genres.Single();
+        reloadedGenre.Id.Should().Be(genreId);
+        reloadedGenre.Name.Should().Be("Drama");
+        reloadedGenre.Movies.Should().ContainSingle(candidate => candidate.Id == movieId);
+
+        reloadedMovie.Reviews.Should().ContainSingle();
+        var reloadedReview = reloadedMovie.Reviews.Single();
+        reloadedReview.Should().NotBeSameAs(movie.Reviews.Single());
+        reloadedReview.Id.Should().Be(reviewId);
+        reloadedReview.Rating.Should().Be(ReviewScore.From(4));
+        reloadedReview.Comment.Should().Be("Persisted review");
+        reloadedMovie.AverageRating.Should().Be(4);
+        reloadedMovie.ReviewsCount.Should().Be(1);
+
+        reloadedReview.User.Should().NotBeSameAs(user);
+        reloadedReview.User.Id.Should().Be(userId);
+        reloadedReview.User.Email.Should().Be(EmailAddress.Create(email));
+        reloadedReview.User.Reviews.Should().ContainSingle(candidate => candidate.Id == reviewId);
+
+        reloadedMovie.StreamingCatalog.Should().NotBeSameAs(streamingCatalog);
+        reloadedMovie.StreamingCatalog.Offers.Should().HaveCount(2);
+        reloadedMovie.StreamingCatalog.Offers.Should().ContainEquivalentOf(
+            StreamingOffer.Create(
+                8,
+                "Netflix",
+                "Assinatura",
+                "https://www.netflix.com/title/example",
+                "/netflix-logo.png"));
+        reloadedMovie.StreamingCatalog.Offers.Should().ContainEquivalentOf(
+            StreamingOffer.Create(
+                337,
+                "Disney Plus",
+                "Assinatura",
+                "https://www.disneyplus.com/movies/example",
+                "/disney-logo.png"));
+    }
+
+    [Fact]
+    public async Task ConcurrentMovieUpdate_ShouldBeTranslatedToConflictException()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        var movieId = Guid.NewGuid();
+        var originalTimestamp = new DateTime(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var setupContext = new CineCatalogDbContext(options))
+        {
+            await setupContext.Database.EnsureCreatedAsync();
+            setupContext.Movies.Add(CreateMovie(movieId, originalTimestamp));
+            await setupContext.SaveChangesAsync();
+        }
+
+        await using var firstContext = new CineCatalogDbContext(options);
+        await using var secondContext = new CineCatalogDbContext(options);
+        var firstCopy = await firstContext.Movies.SingleAsync(movie => movie.Id == movieId);
+        var staleCopy = await secondContext.Movies.SingleAsync(movie => movie.Id == movieId);
+
+        firstCopy.AssociateExternalCatalog(101, posterUrl: null, originalTimestamp.AddMinutes(1));
+        await firstContext.SaveChangesAsync();
+
+        staleCopy.AssociateExternalCatalog(102, posterUrl: null, originalTimestamp.AddMinutes(2));
+        Func<Task> act = () => secondContext.SaveChangesAsync();
+
+        var exception = await act.Should().ThrowAsync<ConflictException>();
+        exception.Which.Message.Should().Be(
+            "O registro foi alterado por outra operação. Recarregue os dados e tente novamente.");
+        exception.Which.InnerException.Should().BeOfType<DbUpdateConcurrencyException>();
+
+        await using var verificationContext = new CineCatalogDbContext(options);
+        var persistedMovie = await verificationContext.Movies.SingleAsync(movie => movie.Id == movieId);
+        persistedMovie.ExternalCatalogId.Should().Be(101);
+        persistedMovie.UpdatedAt.Should().Be(originalTimestamp.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task NonSqlServerDbUpdateException_ShouldNotBeTranslatedToConflictException()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new CineCatalogDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        context.Genres.AddRange(
+            Genre.Create(Guid.NewGuid(), "Drama"),
+            Genre.Create(Guid.NewGuid(), "Drama"));
+
+        Func<Task> act = () => context.SaveChangesAsync();
+
+        await act.Should().ThrowExactlyAsync<DbUpdateException>();
+    }
+
+    private static Movie CreateMovie(Guid id, DateTime now)
+    {
+        var metadata = MovieMetadata.ForManual(
+            "Concurrent Movie",
+            "Concurrency test",
+            "A movie used to exercise optimistic concurrency.",
+            "Test Director",
+            "Test Actor",
+            2026,
+            120,
+            "12",
+            "https://images.example.com/poster.jpg",
+            backdropUrl: null,
+            "https://videos.example.com/trailer",
+            2026);
+
+        return Movie.CreateManual(
+            id,
+            metadata,
+            new[] { Genre.Create(Guid.NewGuid(), "Concurrency") },
+            StreamingCatalog.Empty,
+            now);
+    }
+}

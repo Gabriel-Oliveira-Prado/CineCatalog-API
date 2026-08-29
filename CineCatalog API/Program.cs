@@ -1,5 +1,8 @@
 using Serilog;
+using CineCatalog_API.Application;
+using CineCatalog_API.Application.Models;
 using CineCatalog_API.Extensions;
+using CineCatalog_API.Infrastructure;
 using CineCatalog_API.Middlewares;
 using CineCatalog_API.Infrastructure.Data.Seed;
 using Microsoft.AspNetCore.Builder;
@@ -9,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using System;
+using System.Globalization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,8 +60,20 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
-// Configure Custom Dependency Injection (Database, Repositories, Services, JWT, FluentValidation)
-builder.Services.AddApplicationServices(builder.Configuration);
+var refreshDurationValue = builder.Configuration["Jwt:RefreshTokenDurationInDays"] ?? "7";
+if (!double.TryParse(refreshDurationValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var refreshDurationDays)
+    || refreshDurationDays <= 0)
+{
+    throw new InvalidOperationException("Jwt:RefreshTokenDurationInDays must be a positive number.");
+}
+
+builder.Services.AddApplication(
+    new AuthSessionOptions { RefreshTokenDurationDays = refreshDurationDays },
+    new CatalogSyncPolicy
+    {
+        DefaultWatchRegion = builder.Configuration["Tmdb:WatchRegion"] ?? "BR"
+    });
+builder.Services.AddInfrastructure(builder.Configuration);
 
 // Configure Swagger
 builder.Services.AddEndpointsApiExplorer();

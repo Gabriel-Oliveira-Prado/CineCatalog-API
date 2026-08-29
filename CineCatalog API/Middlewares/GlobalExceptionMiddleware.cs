@@ -5,6 +5,7 @@ using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Domain.Exceptions;
 
 namespace CineCatalog_API.Middlewares
 {
@@ -39,11 +40,16 @@ namespace CineCatalog_API.Middlewares
             var statusCode = exception switch
             {
                 NotFoundException => StatusCodes.Status404NotFound,
-                TmdbUnavailableException => StatusCodes.Status404NotFound,
+                ExternalCatalogUnavailableException => StatusCodes.Status404NotFound,
                 BadRequestException => StatusCodes.Status400BadRequest,
+                DomainValidationException => StatusCodes.Status400BadRequest,
                 ConflictException => StatusCodes.Status409Conflict,
+                DuplicateReviewException => StatusCodes.Status409Conflict,
                 UnauthorizedException => StatusCodes.Status401Unauthorized,
+                InactiveUserException => StatusCodes.Status401Unauthorized,
                 ForbiddenException => StatusCodes.Status403Forbidden,
+                ReviewOwnershipException => StatusCodes.Status403Forbidden,
+                ReviewNotFoundDomainException => StatusCodes.Status404NotFound,
                 _ => StatusCodes.Status500InternalServerError
             };
 
@@ -56,11 +62,16 @@ namespace CineCatalog_API.Middlewares
                 Title = exception switch
                 {
                     NotFoundException => "Recurso não encontrado",
-                    TmdbUnavailableException => "Filme não encontrado",
+                    ExternalCatalogUnavailableException => "Filme não encontrado",
                     BadRequestException => "Requisição inválida",
+                    DomainValidationException => "Requisição inválida",
                     ConflictException => "Conflito de dados",
+                    DuplicateReviewException => "Conflito de dados",
                     UnauthorizedException => "Não autorizado",
+                    InactiveUserException => "Não autorizado",
                     ForbiddenException => "Acesso negado",
+                    ReviewOwnershipException => "Acesso negado",
+                    ReviewNotFoundDomainException => "Recurso não encontrado",
                     _ => "Erro interno no servidor"
                 },
                 Detail = exception.Message,

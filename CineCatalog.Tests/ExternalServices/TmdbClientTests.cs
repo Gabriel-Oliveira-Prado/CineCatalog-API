@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text;
-using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Infrastructure.ExternalServices.Tmdb;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +12,7 @@ namespace CineCatalog.Tests.ExternalServices;
 public sealed class TmdbClientTests
 {
     [Fact]
-    public async Task SearchMoviesAsync_ShouldDeserializeSnakeCaseJsonWithNewtonsoftJson()
+    public async Task SearchAsync_ShouldDeserializeSnakeCaseJson_AndMapToProviderNeutralReference()
     {
         var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(JsonResponse(
             """
@@ -31,33 +31,33 @@ public sealed class TmdbClientTests
             """)));
 
         using var provider = CreateProvider(handler);
-        var client = provider.GetRequiredService<ITmdbClient>();
+        var client = provider.GetRequiredService<IExternalMovieCatalog>();
 
-        var result = await client.SearchMoviesAsync("filme & teste");
+        var result = await client.SearchAsync("filme & teste");
 
         result.Should().ContainSingle();
         result[0].Id.Should().Be(42);
-        result[0].ReleaseDate.Should().Be("2026-01-02");
-        result[0].PosterPath.Should().Be("/poster.jpg");
+        result[0].Title.Should().Be("Filme de teste");
+        result[0].PosterUrl.Should().Be("https://image.tmdb.org/t/p/w500/poster.jpg");
     }
 
     [Fact]
-    public async Task SearchMoviesAsync_ShouldReturnFallback_WhenTmdbReturnsServerError()
+    public async Task SearchAsync_ShouldReturnFallback_WhenTmdbReturnsServerError()
     {
         var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
 
         using var provider = CreateProvider(handler);
-        var client = provider.GetRequiredService<ITmdbClient>();
+        var client = provider.GetRequiredService<IExternalMovieCatalog>();
 
-        var result = await client.SearchMoviesAsync("indisponivel");
+        var result = await client.SearchAsync("indisponivel");
 
         result.Should().BeEmpty();
         handler.RequestCount.Should().Be(1);
     }
 
     [Fact]
-    public async Task SearchMoviesAsync_ShouldOpenCircuit_AfterConfiguredFailures()
+    public async Task SearchAsync_ShouldOpenCircuit_AfterConfiguredFailures()
     {
         var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.InternalServerError)));
@@ -71,17 +71,17 @@ public sealed class TmdbClientTests
         };
 
         using var provider = CreateProvider(handler, resilience);
-        var client = provider.GetRequiredService<ITmdbClient>();
+        var client = provider.GetRequiredService<IExternalMovieCatalog>();
 
-        (await client.SearchMoviesAsync("falha-1")).Should().BeEmpty();
-        (await client.SearchMoviesAsync("falha-2")).Should().BeEmpty();
-        (await client.SearchMoviesAsync("circuito-aberto")).Should().BeEmpty();
+        (await client.SearchAsync("falha-1")).Should().BeEmpty();
+        (await client.SearchAsync("falha-2")).Should().BeEmpty();
+        (await client.SearchAsync("circuito-aberto")).Should().BeEmpty();
 
         handler.RequestCount.Should().Be(2, "a terceira chamada deve ser bloqueada pelo circuit breaker");
     }
 
     [Fact]
-    public async Task SearchMoviesAsync_ShouldApplyTimeout_AndReturnFallback()
+    public async Task SearchAsync_ShouldApplyTimeout_AndReturnFallback()
     {
         var handler = new StubHttpMessageHandler(async (_, cancellationToken) =>
         {
@@ -96,10 +96,10 @@ public sealed class TmdbClientTests
         };
 
         using var provider = CreateProvider(handler, resilience);
-        var client = provider.GetRequiredService<ITmdbClient>();
+        var client = provider.GetRequiredService<IExternalMovieCatalog>();
         var stopwatch = Stopwatch.StartNew();
 
-        var result = await client.SearchMoviesAsync("lento");
+        var result = await client.SearchAsync("lento");
 
         stopwatch.Stop();
         result.Should().BeEmpty();
@@ -118,7 +118,7 @@ public sealed class TmdbClientTests
             settings.BaseUrl = "https://tmdb.test/3";
         });
         services
-            .AddHttpClient<ITmdbClient, TmdbClient>()
+            .AddHttpClient<IExternalMovieCatalog, TmdbClient>()
             .ConfigurePrimaryHttpMessageHandler(() => handler)
             .AddTmdbResilienceHandler(resilience ?? new TmdbResilienceSettings());
 

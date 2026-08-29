@@ -1,284 +1,346 @@
-using System;
-using System.Threading.Tasks;
-using System.Collections.Generic;
-using System.Security.Cryptography;
-using System.Text;
-using Moq;
-using Xunit;
-using FluentAssertions;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Models;
+using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.Services;
 using CineCatalog_API.Domain.Entities;
-using CineCatalog_API.Domain.Interfaces;
-using Microsoft.Extensions.Configuration;
+using CineCatalog_API.Domain.ValueObjects;
+using FluentAssertions;
+using Moq;
+using Xunit;
 
-namespace CineCatalog.Tests.Services
+namespace CineCatalog.Tests.Services;
+
+public sealed class AuthServiceTests
 {
-    public class AuthServiceTests
+    private static readonly DateTime Now = new(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
+    private const double RefreshTokenDurationDays = 7;
+
+    private readonly Mock<IUserRepository> _userRepository = new();
+    private readonly Mock<IReviewRepository> _reviewRepository = new();
+    private readonly Mock<IMovieRepository> _movieRepository = new();
+    private readonly Mock<IPasswordHasher> _passwordHasher = new();
+    private readonly Mock<IAccessTokenIssuer> _accessTokenIssuer = new();
+    private readonly Mock<IRefreshTokenGenerator> _refreshTokenGenerator = new();
+    private readonly Mock<ITokenDigest> _tokenDigest = new();
+    private readonly Mock<IClock> _clock = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly AuthService _service;
+
+    public AuthServiceTests()
     {
-        private readonly Mock<IUserRepository> _userRepositoryMock;
-        private readonly Mock<IPasswordHasher> _passwordHasherMock;
-        private readonly Mock<ITokenService> _tokenServiceMock;
-        private readonly AuthService _authService;
+        _clock.SetupGet(clock => clock.UtcNow).Returns(Now);
+        _service = new AuthService(
+            _userRepository.Object,
+            _reviewRepository.Object,
+            _movieRepository.Object,
+            _passwordHasher.Object,
+            _accessTokenIssuer.Object,
+            _refreshTokenGenerator.Object,
+            _tokenDigest.Object,
+            _clock.Object,
+            _unitOfWork.Object,
+            new AuthSessionOptions { RefreshTokenDurationDays = RefreshTokenDurationDays });
+    }
 
-        public AuthServiceTests()
+    [Fact]
+    public async Task RefreshTokenAsync_ShouldRotateTokenAndPersistOnlyHash()
+    {
+        const string oldRefreshToken = "old-refresh-token";
+        const string newRefreshToken = "new-refresh-token";
+        const string oldHash = "old-token-hash";
+        const string newHash = "new-token-hash";
+        var user = CreateUser();
+        user.StartSession(oldHash, Now.AddDays(1), Now.AddHours(-1));
+
+        _tokenDigest.Setup(digest => digest.Hash(oldRefreshToken)).Returns(oldHash);
+        _tokenDigest.Setup(digest => digest.Hash(newRefreshToken)).Returns(newHash);
+        _userRepository.Setup(repository => repository.GetBySessionTokenHashAsync(oldHash)).ReturnsAsync(user);
+        _refreshTokenGenerator.Setup(generator => generator.Generate()).Returns(newRefreshToken);
+        _accessTokenIssuer
+            .Setup(issuer => issuer.Issue(user, Now))
+            .Returns(new IssuedAccessToken("new-access-token", Now.AddMinutes(15)));
+
+        var result = await _service.RefreshTokenAsync(oldRefreshToken);
+
+        result.AccessToken.Should().Be("new-access-token");
+        result.RefreshToken.Should().Be(newRefreshToken);
+        result.RefreshTokenExpiresAt.Should().Be(Now.AddDays(RefreshTokenDurationDays));
+        user.SessionTokenHash.Should().Be(newHash);
+        user.SessionTokenHash.Should().NotBe(newRefreshToken);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_ShouldRejectExpiredSession()
+    {
+        const string refreshToken = "expired-refresh-token";
+        const string tokenHash = "expired-token-hash";
+        var user = CreateUser();
+        user.StartSession(tokenHash, Now.AddSeconds(-1), Now.AddDays(-1));
+
+        _tokenDigest.Setup(digest => digest.Hash(refreshToken)).Returns(tokenHash);
+        _userRepository.Setup(repository => repository.GetBySessionTokenHashAsync(tokenHash)).ReturnsAsync(user);
+
+        Func<Task> act = () => _service.RefreshTokenAsync(refreshToken);
+
+        await act.Should().ThrowAsync<UnauthorizedException>();
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_ShouldNotPersistRotatedSession_WhenAccessTokenIssuanceFails()
+    {
+        const string oldRefreshToken = "old-refresh-token";
+        const string newRefreshToken = "new-refresh-token";
+        const string oldHash = "old-token-hash";
+        const string newHash = "new-token-hash";
+        var user = CreateUser();
+        user.StartSession(oldHash, Now.AddDays(1), Now.AddHours(-1));
+
+        _tokenDigest.Setup(digest => digest.Hash(oldRefreshToken)).Returns(oldHash);
+        _tokenDigest.Setup(digest => digest.Hash(newRefreshToken)).Returns(newHash);
+        _userRepository.Setup(repository => repository.GetBySessionTokenHashAsync(oldHash)).ReturnsAsync(user);
+        _refreshTokenGenerator.Setup(generator => generator.Generate()).Returns(newRefreshToken);
+        _accessTokenIssuer
+            .Setup(issuer => issuer.Issue(user, Now))
+            .Throws(new InvalidOperationException("Token issuance failed."));
+
+        Func<Task> act = () => _service.RefreshTokenAsync(oldRefreshToken);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        user.SessionTokenHash.Should().Be(newHash);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_ShouldClearRefreshToken()
+    {
+        const string refreshToken = "refresh-token-to-revoke";
+        const string tokenHash = "refresh-token-hash";
+        var user = CreateUser();
+        user.StartSession(tokenHash, Now.AddDays(1), Now.AddHours(-1));
+
+        _tokenDigest.Setup(digest => digest.Hash(refreshToken)).Returns(tokenHash);
+        _userRepository.Setup(repository => repository.GetBySessionTokenHashAsync(tokenHash)).ReturnsAsync(user);
+
+        await _service.RevokeSessionAsync(refreshToken);
+
+        user.SessionTokenHash.Should().BeNull();
+        user.SessionExpiresAt.Should().BeNull();
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_ShouldCreateUser_WhenEmailIsUnique()
+    {
+        var request = new UserRegisterRequest
         {
-            _userRepositoryMock = new Mock<IUserRepository>();
-            _passwordHasherMock = new Mock<IPasswordHasher>();
-            _tokenServiceMock = new Mock<ITokenService>();
+            Name = "John Doe",
+            Email = "john.doe@example.com",
+            Password = "Password123!"
+        };
 
-            var configuration = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Jwt:RefreshTokenDurationInDays"] = "7"
-                })
-                .Build();
+        _userRepository
+            .Setup(repository => repository.GetByEmailAsync(It.Is<EmailAddress>(email => email.Value == request.Email)))
+            .ReturnsAsync((User?)null);
+        _passwordHasher.Setup(hasher => hasher.HashPassword(request.Password)).Returns("hashed-password");
 
-            _tokenServiceMock
-                .Setup(t => t.GetAccessTokenExpirationUtc())
-                .Returns(() => DateTime.UtcNow.AddMinutes(15));
+        var result = await _service.RegisterAsync(request);
 
-            _authService = new AuthService(
-                _userRepositoryMock.Object,
-                _passwordHasherMock.Object,
-                _tokenServiceMock.Object,
-                configuration
-            );
-        }
+        result.Name.Should().Be(request.Name);
+        result.Email.Should().Be(request.Email);
+        result.IsActive.Should().BeTrue();
+        _userRepository.Verify(repository => repository.AddAsync(It.Is<User>(user =>
+            user.Email.Value == request.Email
+            && user.Name == request.Name
+            && user.PasswordHash == "hashed-password")), Times.Once);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-        [Fact]
-        public async Task RefreshTokenAsync_ShouldRotateTokenAndPersistOnlyHash()
+    [Fact]
+    public async Task RegisterAsync_ShouldThrowConflictException_WhenEmailAlreadyExists()
+    {
+        var request = new UserRegisterRequest
         {
-            var oldRefreshToken = "old-refresh-token";
-            var user = new User
+            Name = "John Doe",
+            Email = "john.doe@example.com",
+            Password = "Password123!"
+        };
+
+        _userRepository
+            .Setup(repository => repository.GetByEmailAsync(It.Is<EmailAddress>(email => email.Value == request.Email)))
+            .ReturnsAsync(CreateUser(email: request.Email));
+
+        Func<Task> act = () => _service.RegisterAsync(request);
+
+        await act.Should().ThrowAsync<ConflictException>()
+            .WithMessage("E-mail já cadastrado no sistema.");
+        _userRepository.Verify(repository => repository.AddAsync(It.IsAny<User>()), Times.Never);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_ShouldReturnTokens_WhenCredentialsAreValid()
+    {
+        var request = new UserLoginRequest
+        {
+            Email = "john.doe@example.com",
+            Password = "Password123!"
+        };
+        var user = CreateUser(email: request.Email, passwordHash: "hashed-password");
+
+        _userRepository
+            .Setup(repository => repository.GetByEmailAsync(It.Is<EmailAddress>(email => email.Value == request.Email)))
+            .ReturnsAsync(user);
+        _passwordHasher
+            .Setup(hasher => hasher.VerifyPassword(request.Password, user.PasswordHash))
+            .Returns(true);
+        _refreshTokenGenerator.Setup(generator => generator.Generate()).Returns("refresh-token");
+        _tokenDigest.Setup(digest => digest.Hash("refresh-token")).Returns("refresh-token-hash");
+        _accessTokenIssuer
+            .Setup(issuer => issuer.Issue(user, Now))
+            .Returns(new IssuedAccessToken("access-token", Now.AddMinutes(15)));
+
+        var result = await _service.LoginAsync(request);
+
+        result.AccessToken.Should().Be("access-token");
+        result.RefreshToken.Should().Be("refresh-token");
+        user.SessionTokenHash.Should().Be("refresh-token-hash");
+        user.SessionTokenHash.Should().NotBe(result.RefreshToken);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task LoginAsync_ShouldThrowUnauthorizedException_WhenUserDoesNotExist()
+    {
+        var request = new UserLoginRequest
+        {
+            Email = "nonexistent@example.com",
+            Password = "Password123!"
+        };
+
+        _userRepository
+            .Setup(repository => repository.GetByEmailAsync(It.IsAny<EmailAddress>()))
+            .ReturnsAsync((User?)null);
+
+        Func<Task> act = () => _service.LoginAsync(request);
+
+        await act.Should().ThrowAsync<UnauthorizedException>()
+            .WithMessage("E-mail ou senha inválidos.");
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_ShouldThrowUnauthorizedException_WhenPasswordIsIncorrect()
+    {
+        var request = new UserLoginRequest
+        {
+            Email = "john.doe@example.com",
+            Password = "WrongPassword"
+        };
+        var user = CreateUser(email: request.Email, passwordHash: "hashed-password");
+
+        _userRepository
+            .Setup(repository => repository.GetByEmailAsync(It.IsAny<EmailAddress>()))
+            .ReturnsAsync(user);
+        _passwordHasher
+            .Setup(hasher => hasher.VerifyPassword(request.Password, user.PasswordHash))
+            .Returns(false);
+
+        Func<Task> act = () => _service.LoginAsync(request);
+
+        await act.Should().ThrowAsync<UnauthorizedException>()
+            .WithMessage("E-mail ou senha inválidos.");
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAccountAsync_ShouldRemoveReviewsThroughMovieAggregateBeforeDeletingUser()
+    {
+        var userId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var user = CreateUser(userId);
+        var movie = CreateMovie();
+        var reviewToRemove = movie.AddReview(
+            Guid.NewGuid(),
+            userId,
+            ReviewScore.From(4),
+            "Review to remove",
+            Now.AddDays(-2));
+        var remainingReview = movie.AddReview(
+            Guid.NewGuid(),
+            otherUserId,
+            ReviewScore.From(2),
+            "Review to keep",
+            Now.AddDays(-1));
+        var userRemovedAfterAggregateUpdate = false;
+
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
+        _reviewRepository
+            .Setup(repository => repository.GetByUserIdAsync(userId))
+            .ReturnsAsync((IReadOnlyList<Review>)new[] { reviewToRemove });
+        _movieRepository
+            .Setup(repository => repository.GetByIdWithDetailsAsync(movie.Id))
+            .ReturnsAsync(movie);
+        _userRepository
+            .Setup(repository => repository.Remove(user))
+            .Callback(() =>
             {
-                Id = Guid.NewGuid(),
-                IsActive = true,
-                RefreshToken = HashToken(oldRefreshToken),
-                RefreshTokenExpiry = DateTime.UtcNow.AddDays(1)
-            };
+                movie.Reviews.Should().ContainSingle().Which.Should().BeSameAs(remainingReview);
+                userRemovedAfterAggregateUpdate = true;
+            });
+        _unitOfWork
+            .Setup(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => userRemovedAfterAggregateUpdate.Should().BeTrue())
+            .ReturnsAsync(1);
 
-            _userRepositoryMock
-                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(oldRefreshToken)))
-                .ReturnsAsync(user);
-            _tokenServiceMock.Setup(t => t.GenerateAccessToken(user)).Returns("new-access-token");
-            _tokenServiceMock.Setup(t => t.GenerateRefreshToken()).Returns("new-refresh-token");
+        await _service.DeleteAccountAsync(userId);
 
-            var result = await _authService.RefreshTokenAsync(oldRefreshToken);
+        movie.Reviews.Should().ContainSingle().Which.Should().BeSameAs(remainingReview);
+        movie.ReviewsCount.Should().Be(1);
+        movie.AverageRating.Should().Be(2);
+        movie.UpdatedAt.Should().Be(Now);
+        _reviewRepository.Verify(repository => repository.GetByUserIdAsync(userId), Times.Once);
+        _movieRepository.Verify(repository => repository.GetByIdWithDetailsAsync(movie.Id), Times.Once);
+        _userRepository.Verify(repository => repository.Remove(user), Times.Once);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-            result.AccessToken.Should().Be("new-access-token");
-            result.RefreshToken.Should().Be("new-refresh-token");
-            user.RefreshToken.Should().Be(HashToken("new-refresh-token"));
-            user.RefreshToken.Should().NotBe("new-refresh-token");
-            _userRepositoryMock.Verify(r => r.UpdateAsync(user), Times.Once);
-        }
+    private static User CreateUser(
+        Guid? id = null,
+        string email = "john.doe@example.com",
+        string passwordHash = "hashed-password")
+    {
+        return User.Register(
+            id ?? Guid.NewGuid(),
+            "John Doe",
+            EmailAddress.Create(email),
+            passwordHash,
+            Now.AddDays(-30));
+    }
 
-        [Fact]
-        public async Task RefreshTokenAsync_ShouldRejectExpiredSession()
-        {
-            var refreshToken = "expired-refresh-token";
-            _userRepositoryMock
-                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(refreshToken)))
-                .ReturnsAsync(new User
-                {
-                    IsActive = true,
-                    RefreshTokenExpiry = DateTime.UtcNow.AddSeconds(-1)
-                });
+    private static Movie CreateMovie()
+    {
+        var metadata = MovieMetadata.ForManual(
+            "Test Movie",
+            "Test description",
+            "Test synopsis",
+            "Test Director",
+            "Test Cast",
+            2026,
+            120,
+            "12",
+            "https://images.example.com/poster.jpg",
+            backdropUrl: null,
+            "https://videos.example.com/trailer",
+            2026);
 
-            Func<Task> act = () => _authService.RefreshTokenAsync(refreshToken);
-
-            await act.Should().ThrowAsync<UnauthorizedException>();
-            _userRepositoryMock.Verify(r => r.UpdateAsync(It.IsAny<User>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task RevokeSessionAsync_ShouldClearRefreshToken()
-        {
-            var refreshToken = "refresh-token-to-revoke";
-            var user = new User
-            {
-                RefreshToken = HashToken(refreshToken),
-                RefreshTokenExpiry = DateTime.UtcNow.AddDays(1)
-            };
-            _userRepositoryMock
-                .Setup(r => r.GetByRefreshTokenHashAsync(HashToken(refreshToken)))
-                .ReturnsAsync(user);
-
-            await _authService.RevokeSessionAsync(refreshToken);
-
-            user.RefreshToken.Should().BeNull();
-            user.RefreshTokenExpiry.Should().BeNull();
-            _userRepositoryMock.Verify(r => r.UpdateAsync(user), Times.Once);
-        }
-
-        private static string HashToken(string token)
-        {
-            return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-        }
-
-        [Fact]
-        public async Task RegisterAsync_ShouldCreateUser_WhenEmailIsUnique()
-        {
-            // Arrange
-            var request = new UserRegisterRequest
-            {
-                Name = "John Doe",
-                Email = "john.doe@example.com",
-                Password = "Password123!"
-            };
-
-            _userRepositoryMock
-                .Setup(r => r.GetByEmailAsync(request.Email))
-                .ReturnsAsync((User?)null);
-
-            _passwordHasherMock
-                .Setup(h => h.HashPassword(request.Password))
-                .Returns("hashed_password");
-
-            // Act
-            var result = await _authService.RegisterAsync(request);
-
-            // Assert
-            result.Should().NotBeNull();
-            result.Name.Should().Be(request.Name);
-            result.Email.Should().Be(request.Email);
-            result.IsActive.Should().BeTrue();
-
-            _userRepositoryMock.Verify(r => r.AddAsync(It.Is<User>(u => 
-                u.Email == request.Email && 
-                u.Name == request.Name && 
-                u.PasswordHash == "hashed_password")), Times.Once);
-        }
-
-        [Fact]
-        public async Task RegisterAsync_ShouldThrowConflictException_WhenEmailAlreadyExists()
-        {
-            // Arrange
-            var request = new UserRegisterRequest
-            {
-                Name = "John Doe",
-                Email = "john.doe@example.com",
-                Password = "Password123!"
-            };
-
-            var existingUser = new User { Email = request.Email };
-
-            _userRepositoryMock
-                .Setup(r => r.GetByEmailAsync(request.Email))
-                .ReturnsAsync(existingUser);
-
-            // Act
-            Func<Task> act = async () => await _authService.RegisterAsync(request);
-
-            // Assert
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("E-mail já cadastrado no sistema.");
-
-            _userRepositoryMock.Verify(r => r.AddAsync(It.IsAny<User>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task LoginAsync_ShouldReturnTokens_WhenCredentialsAreValid()
-        {
-            // Arrange
-            var request = new UserLoginRequest
-            {
-                Email = "john.doe@example.com",
-                Password = "Password123!"
-            };
-
-            var user = new User
-            {
-                Id = Guid.NewGuid(),
-                Email = request.Email,
-                PasswordHash = "hashed_password",
-                IsActive = true
-            };
-
-            _userRepositoryMock
-                .Setup(r => r.GetByEmailAsync(request.Email))
-                .ReturnsAsync(user);
-
-            _passwordHasherMock
-                .Setup(h => h.VerifyPassword(request.Password, user.PasswordHash))
-                .Returns(true);
-
-            _tokenServiceMock
-                .Setup(t => t.GenerateAccessToken(user))
-                .Returns("access_token");
-
-            _tokenServiceMock
-                .Setup(t => t.GenerateRefreshToken())
-                .Returns("refresh_token");
-
-            // Act
-            var result = await _authService.LoginAsync(request);
-
-            // Assert
-            result.Should().NotBeNull();
-            result.AccessToken.Should().Be("access_token");
-            result.RefreshToken.Should().Be("refresh_token");
-
-            _userRepositoryMock.Verify(r => r.UpdateAsync(It.Is<User>(u => 
-                u.RefreshToken != "refresh_token" &&
-                u.RefreshToken != null &&
-                u.RefreshToken.Length == 44)), Times.Once);
-        }
-
-        [Fact]
-        public async Task LoginAsync_ShouldThrowUnauthorizedException_WhenUserDoesNotExist()
-        {
-            // Arrange
-            var request = new UserLoginRequest
-            {
-                Email = "nonexistent@example.com",
-                Password = "Password123!"
-            };
-
-            _userRepositoryMock
-                .Setup(r => r.GetByEmailAsync(request.Email))
-                .ReturnsAsync((User?)null);
-
-            // Act
-            Func<Task> act = async () => await _authService.LoginAsync(request);
-
-            // Assert
-            await act.Should().ThrowAsync<UnauthorizedException>()
-                .WithMessage("E-mail ou senha inválidos.");
-        }
-
-        [Fact]
-        public async Task LoginAsync_ShouldThrowUnauthorizedException_WhenPasswordIsIncorrect()
-        {
-            // Arrange
-            var request = new UserLoginRequest
-            {
-                Email = "john.doe@example.com",
-                Password = "WrongPassword"
-            };
-
-            var user = new User
-            {
-                Email = request.Email,
-                PasswordHash = "hashed_password",
-                IsActive = true
-            };
-
-            _userRepositoryMock
-                .Setup(r => r.GetByEmailAsync(request.Email))
-                .ReturnsAsync(user);
-
-            _passwordHasherMock
-                .Setup(h => h.VerifyPassword(request.Password, user.PasswordHash))
-                .Returns(false);
-
-            // Act
-            Func<Task> act = async () => await _authService.LoginAsync(request);
-
-            // Assert
-            await act.Should().ThrowAsync<UnauthorizedException>()
-                .WithMessage("E-mail ou senha inválidos.");
-        }
+        return Movie.CreateManual(
+            Guid.NewGuid(),
+            metadata,
+            new[] { Genre.Create(Guid.NewGuid(), "Drama") },
+            StreamingCatalog.Empty,
+            Now.AddDays(-3));
     }
 }

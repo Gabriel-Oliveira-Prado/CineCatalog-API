@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="CineCatalog API/CineCatalog API.csproj" />
-  <Project Path="../CineCatalog.Web/cinecatalog.web/cinecatalog.web.esproj" />
+  <Project Path="src/CineCatalog.Application/CineCatalog.Application.csproj" />
+  <Project Path="src/CineCatalog.Domain/CineCatalog.Domain.csproj" />
+  <Project Path="src/CineCatalog.Infrastructure/CineCatalog.Infrastructure.csproj" />
   <Project Path="CineCatalog.Tests/CineCatalog.Tests.csproj" />
 </Solution>

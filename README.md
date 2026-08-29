@@ -5,13 +5,11 @@
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![EF Core](https://img.shields.io/badge/EF%20Core-8.0-512BD4)](https://learn.microsoft.com/ef/core/)
 [![SQL Server](https://img.shields.io/badge/SQL%20Server-LocalDB%20%7C%20Docker-CC2927?logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
-[![Redis](https://img.shields.io/badge/Redis-Cache--aside-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-manifests-326CE5?logo=kubernetes&logoColor=white)](https://kubernetes.io/)
 [![Swagger](https://img.shields.io/badge/OpenAPI-Swagger-85EA2D?logo=swagger&logoColor=black)](https://swagger.io/)
 [![CI](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml)
 
-**API REST para catálogo de filmes, avaliações, favoritos e autenticação, construída em ASP.NET Core 8 com Clean Architecture.**
+**Backend do CineCatalog em ASP.NET Core 8, estruturado com DDD e arquitetura hexagonal.**
 
 </div>
 
@@ -21,462 +19,352 @@
 
 - [Visão geral](#visão-geral)
 - [Arquitetura](#arquitetura)
-- [Funcionalidades](#funcionalidades)
+- [Modelo de domínio](#modelo-de-domínio)
+- [Funcionalidades e regras](#funcionalidades-e-regras)
 - [Autenticação e segurança](#autenticação-e-segurança)
-- [Modelo de dados](#modelo-de-dados)
 - [Endpoints](#endpoints)
-- [Cache, resiliência e idempotência](#cache-resiliência-e-idempotência)
-- [Health checks](#health-checks)
+- [Catálogo externo e resiliência](#catálogo-externo-e-resiliência)
+- [Banco, migrações e seed](#banco-migrações-e-seed)
 - [Como executar](#como-executar)
 - [Configuração](#configuração)
-- [Docker e Kubernetes](#docker-e-kubernetes)
-- [Testes](#testes)
-- [CineCatalog.SDK](#cinecatalogsdk)
+- [Docker](#docker)
+- [Testes e CI](#testes-e-ci)
 - [Estrutura de pastas](#estrutura-de-pastas)
-- [Projetos relacionados](#projetos-relacionados)
-- [Licença](#licença)
-
----
 
 ## Visão geral
 
-A **CineCatalog API** é o backend do projeto CineCatalog: um catálogo de filmes onde usuários se cadastram, avaliam títulos, marcam favoritos e consultam onde assistir a cada filme no Brasil. A base local de filmes é enriquecida sob demanda pela **API pública do TMDb** (The Movie Database), com uma estratégia *cache-aside* que evita bater na API externa quando o dado já existe localmente.
+A CineCatalog API é a fonte das regras de negócio do produto. A SPA React é um cliente: cadastro, sessão, catálogo, avaliações, favoritos, gêneros, importação externa e consistência dos dados são decididos e validados no backend.
 
-O projeto foi construído para ir além de um CRUD simples e explorar decisões de engenharia usadas em APIs de produção:
+O catálogo local usa SQL Server e pode ser enriquecido sob demanda pelo TMDb. A integração externa fica atrás de uma porta neutra, portanto os casos de uso e o domínio não dependem de tipos do TMDb.
 
-- **Clean/Onion Architecture** com separação clara de Domain, Application, Infrastructure e Controllers;
-- **Autenticação híbrida**: JWT Bearer para usuários da SPA e API Keys para integrações máquina-a-máquina;
-- **Cache distribuído com Redis**, com *fallback* automático quando o Redis está indisponível;
-- **Resiliência com Polly** (fallback, circuit breaker e timeout) nas chamadas ao TMDb;
-- **Newtonsoft.Json** para desserializar os contratos JSON recebidos do TMDb;
-- **Idempotência** em métodos de escrita via header `Idempotency-Key`;
-- **Rate limiting** diferenciado por IP e por API Key;
-- **Health checks** prontos para orquestração (`/health/live` e `/health/ready` para Kubernetes);
-- **Erros padronizados** no formato RFC 7807 (`application/problem+json`);
-- **SDK cliente em .NET** (`CineCatalog.SDK`) para consumir a API de forma tipada.
+Principais características:
+
+- domínio rico, com estado encapsulado, fábricas, comportamentos e value objects;
+- portas de entrada para os casos de uso e portas de saída para persistência, segurança, relógio e catálogo externo;
+- adaptadores HTTP, EF Core/SQL Server, BCrypt, JWT e TMDb;
+- avaliações de **1 a 5**, controladas pelo agregado `Movie`;
+- sessão JWT com refresh token rotacionado e armazenado apenas como hash;
+- resiliência do cliente TMDb com fallback, circuit breaker e timeout;
+- migrações e seed idempotente na inicialização, sem apagar dados.
 
 > Este produto usa a API do TMDb, mas não é endossado ou certificado pelo TMDb.
 
----
-
 ## Arquitetura
-
-A solução separa responsabilidades em quatro camadas, seguindo o fluxo de dependência do Clean Architecture (as camadas internas não conhecem as externas):
-
-```mermaid
-flowchart TB
-    subgraph Clients["Consumidores"]
-        WEB[CineCatalog.Web - React SPA]
-        SDK[CineCatalog.SDK - Cliente .NET]
-        SWAGGER[Swagger UI]
-    end
-
-    subgraph API["CineCatalog API"]
-        direction TB
-        MW["Middlewares<br/>GlobalException · Idempotency · RateLimiter"]
-        CTRL["Controllers<br/>Auth · Movies · Genres · Favorites · ApiKeys"]
-        APP["Application<br/>Services · DTOs · FluentValidation · mapeamento explícito"]
-        DOM["Domain<br/>Entities · Interfaces (contratos)"]
-        INFRA["Infrastructure<br/>EF Core Repositories · Security · TmdbClient"]
-
-        MW --> CTRL --> APP
-        APP --> DOM
-        APP -.implementa.-> INFRA
-        INFRA -.implementa.-> DOM
-    end
-
-    subgraph External["Recursos externos"]
-        DB[(SQL Server)]
-        CACHE[(Redis)]
-        TMDB[[TMDb API]]
-    end
-
-    WEB -->|HTTPS / JSON| MW
-    SDK -->|HTTPS / JSON| MW
-    SWAGGER -->|HTTPS / JSON| MW
-
-    INFRA --> DB
-    INFRA --> CACHE
-    INFRA -->|Polly: fallback + circuit breaker + timeout| TMDB
-```
-
-**Por camada:**
-
-| Camada | Responsabilidade | Principais pastas/arquivos |
-|---|---|---|
-| **Domain** | Entidades e contratos, sem dependência de frameworks | `Domain/Entities`, `Domain/Interfaces` |
-| **Application** | Casos de uso, DTOs, validação (FluentValidation) e mapeamento explícito | `Application/Services`, `Application/DTOs`, `Application/Validators`, `Application/Mappings` |
-| **Infrastructure** | Acesso a dados (EF Core), segurança (BCrypt/JWT), integração TMDb | `Infrastructure/Data`, `Infrastructure/Security`, `Infrastructure/ExternalServices/Tmdb` |
-| **Controllers** | Pontos de entrada HTTP, sem lógica de negócio | `Controllers/*.cs` |
-| **Middlewares** | Cross-cutting: exceções, idempotência, rate limit | `Middlewares/*.cs` |
-
-Uma descrição arquivo a arquivo, mais granular, está em [`API_STRUCTURE.md`](API_STRUCTURE.md).
-
----
-
-## Funcionalidades
-
-- **Catálogo paginado** de filmes com busca textual, filtros (gênero, diretor, ano, nota mínima, duração mínima) e ordenação configurável.
-- **Sincronização sob demanda com o TMDb**: se a busca local não encontra resultados suficientes, a API consulta e importa filmes automaticamente do TMDb (`MovieCatalogSyncService`).
-- **Filmes em alta** (`/trending`) direto da API do TMDb.
-- **Avaliações (reviews)**: nota de 1 a 10 + comentário; um usuário só pode avaliar o mesmo filme uma vez; apenas o autor edita ou remove sua avaliação.
-- **Favoritos** por usuário autenticado.
-- **"Onde assistir" no Brasil**: assinatura, grátis, anúncios, aluguel e compra. A consulta é feita sob demanda, em uma rota separada, para não atrasar o carregamento da lista de filmes.
-- **Autenticação completa**: cadastro, login, refresh token, troca de senha, edição de perfil e exclusão de conta.
-- **Chaves de API por usuário** (`cc_live_...`) para acesso máquina-a-máquina, com revogação e renovação de validade.
-
----
-
-## Autenticação e segurança
-
-A API aceita **dois esquemas de autenticação simultâneos**, escolhidos automaticamente por um `SmartScheme` de acordo com os headers da requisição:
 
 ```mermaid
 flowchart LR
-    REQ[Requisição recebida] --> CHK{Contém header<br/>X-Api-Key?}
-    CHK -->|Sim| AK["ApiKeyAuthenticationHandler<br/>hash SHA-256 → busca no banco"]
-    CHK -->|Não| JWT["JwtBearerHandler<br/>valida assinatura, issuer, audience e expiração"]
-    AK --> OK[ClaimsPrincipal autenticado]
-    JWT --> OK
+    CLIENTS["Clientes<br/>CineCatalog.Web · Swagger · HTTP"]
+
+    subgraph PRIMARY["Adaptadores de entrada — CineCatalog API"]
+        CTRL["Controllers<br/>Auth · Movies · Genres · Favorites"]
+        MW["Pipeline HTTP<br/>exceções · CORS · rate limit · JWT"]
+    end
+
+    subgraph CORE["Núcleo"]
+        IN["Portas de entrada<br/>IAuthService · IMovieService · ..."]
+        APP["Application<br/>casos de uso · DTOs · validação"]
+        DOM["Domain<br/>agregados · entidades · value objects · regras"]
+        OUT["Portas de saída<br/>repositories · security · clock · external catalog"]
+    end
+
+    subgraph SECONDARY["Adaptadores de saída — Infrastructure"]
+        EF["EF Core repositories"]
+        SEC["BCrypt · JWT · token digest"]
+        TMDB["TmdbClient"]
+        CLOCK["SystemClock"]
+    end
+
+    SQL[(SQL Server)]
+    EXT[[TMDb API]]
+
+    CLIENTS --> MW --> CTRL --> IN --> APP --> DOM
+    APP --> OUT
+    EF -. implementa .-> OUT
+    SEC -. implementa .-> OUT
+    TMDB -. implementa .-> OUT
+    CLOCK -. implementa .-> OUT
+    EF --> SQL
+    TMDB --> EXT
 ```
 
-**Fluxo de login e renovação (JWT):**
+### Direção das dependências
 
-```mermaid
-sequenceDiagram
-    participant U as Usuário
-    participant W as Frontend / SDK
-    participant A as CineCatalog API
-    participant DB as SQL Server
+| Projeto | Pode depender de | Responsabilidade |
+|---|---|---|
+| `CineCatalog.Domain` | bibliotecas-base do .NET | Regras, agregados, entidades, value objects e exceções de domínio |
+| `CineCatalog.Application` | `Domain` | Casos de uso, portas, DTOs, validação e políticas da aplicação |
+| `CineCatalog.Infrastructure` | `Application` e `Domain` | Implementações de persistência, segurança, relógio e TMDb |
+| `CineCatalog API` | `Application` e `Infrastructure` | Controllers, pipeline HTTP e composition root |
 
-    U->>W: e-mail + senha
-    W->>A: POST /api/Auth/login
-    A->>DB: valida hash da senha (BCrypt)
-    DB-->>A: usuário válido
-    A-->>W: 200 OK { accessToken (15 min), refreshToken (7 dias) }
+Testes de arquitetura verificam automaticamente que `Domain` não referencia camadas externas, `Application` não referencia `Infrastructure`/API e `Infrastructure` não referencia a API.
 
-    Note over W,A: accessToken expira
-    W->>A: POST /api/Auth/refresh { accessToken, refreshToken }
-    A->>DB: confere refreshToken salvo e sua validade
-    A-->>W: novo par accessToken + refreshToken (rotacionado)
-```
+As portas de entrada ficam em `src/CineCatalog.Application/Interfaces`. As portas de saída ficam em `src/CineCatalog.Application/Ports`; suas implementações ficam em `src/CineCatalog.Infrastructure`. Consulte [API_STRUCTURE.md](API_STRUCTURE.md) para o detalhamento arquivo a arquivo.
 
-**Mecanismos de proteção implementados:**
+## Modelo de domínio
 
-| Mecanismo | Implementação |
+### Agregados e entidades
+
+- `Movie` é a raiz responsável pelos metadados do filme, gêneros, catálogo de streaming e avaliações. Toda escrita de `Review` passa por `Movie`, que garante uma avaliação por usuário, autoria da edição/remoção e recálculo de média e quantidade.
+- `User` protege cadastro, perfil, senha e o ciclo de vida da sessão.
+- `Genre` protege criação e renomeação.
+- `Review` é uma entidade interna ao fluxo de escrita do agregado `Movie`.
+- `Favorite` modela a associação única entre usuário e filme.
+
+### Value objects
+
+| Value object | Invariantes principais |
 |---|---|
-| Hash de senha | BCrypt (`PasswordHasher`) |
-| Hash de API Key | SHA-256; apenas o valor bruto (`cc_live_...`) é exibido uma única vez na criação, o banco guarda só o hash e um prefixo para identificação |
-| Token de acesso | JWT assinado (HMAC), expira em 15 minutos |
-| Token de renovação | Opaco, expira em 7 dias, **rotacionado a cada uso** |
-| Rate limiting de autenticação | 5 requisições/minuto por IP em `/register` e `/login` |
-| Rate limiting geral | 100 requisições/minuto por IP ou por API Key |
-| Erros | RFC 7807 `application/problem+json`, sem vazar stack trace |
-| Segredos sensíveis (TMDb) | Nunca versionados; carregados via [.NET User Secrets](#configuração) em desenvolvimento e variáveis de ambiente/Secrets em produção |
+| `ReviewScore` | Inteiro entre **1 e 5** |
+| `EmailAddress` | E-mail válido, normalizado e limitado |
+| `MovieMetadata` | Campos obrigatórios, limites, ano/duração e URLs HTTP/HTTPS |
+| `StreamingCatalog` / `StreamingOffer` | Ofertas normalizadas, agrupadas por provedor e ordenadas |
 
-> **Boas práticas de configuração:** `Jwt:Key`, strings de conexão e a API Key do TMDb **nunca devem ser commitadas em texto puro**. Em desenvolvimento, use `dotnet user-secrets`; em produção/Kubernetes, injete tudo via variáveis de ambiente ou `Secret` (veja [Configuração](#configuração) e [Docker e Kubernetes](#docker-e-kubernetes)). Se qualquer segredo for commitado por engano, trate-o como comprometido e gere um novo imediatamente. O valor permanece acessível no histórico do Git, mesmo que o commit seja removido, a menos que a história seja reescrita.
+As propriedades das entidades possuem setters privados. Os serviços de aplicação coordenam I/O e transações; regras que precisam permanecer verdadeiras em qualquer entrada vivem no domínio.
 
----
+## Funcionalidades e regras
 
-## Modelo de dados
+- catálogo paginado com busca por texto, filtros de gênero, diretor, ano, nota média e duração;
+- ordenação por título, ano, duração, média ou data de criação;
+- importação local-first: uma busca com poucos resultados locais consulta o catálogo externo e persiste filmes válidos;
+- lista de filmes em alta obtida e importada pelo adaptador externo;
+- consulta de disponibilidade de streaming por região, persistindo o catálogo normalizado quando aplicável;
+- CRUD autenticado de filmes e gêneros;
+- avaliações com nota de **1 a 5** e comentário opcional de até 2.000 caracteres;
+- uma avaliação por usuário e filme; somente o autor pode editá-la ou removê-la;
+- favoritos exclusivos por usuário e filme;
+- cadastro, login, refresh, logout, perfil, troca de senha e exclusão de conta.
 
-```mermaid
-erDiagram
-    USER ||--o{ REVIEW : escreve
-    USER ||--o{ FAVORITE : marca
-    USER ||--o{ APIKEY : possui
-    MOVIE ||--o{ REVIEW : recebe
-    MOVIE ||--o{ FAVORITE : "é favoritado em"
-    MOVIE }o--o{ GENRE : pertence_a
+## Autenticação e segurança
 
-    USER {
-        guid Id
-        string Name
-        string Email
-        string PasswordHash
-        string RefreshToken
-        datetime RefreshTokenExpiry
-        bool IsActive
-    }
-    MOVIE {
-        guid Id
-        string Title
-        string Director
-        string Cast
-        int ReleaseYear
-        int DurationMinutes
-        string Rating
-        string ImageUrl
-        string TrailerUrl
-        string StreamingPlatforms
-    }
-    GENRE {
-        guid Id
-        string Name
-    }
-    REVIEW {
-        guid Id
-        guid UserId
-        guid MovieId
-        int Rating
-        string Comment
-    }
-    FAVORITE {
-        guid UserId
-        guid MovieId
-    }
-    APIKEY {
-        guid Id
-        guid UserId
-        string Name
-        string KeyPrefix
-        string KeyHash
-        datetime ExpiresAt
-        bool IsRevoked
-    }
-```
+O esquema da aplicação é JWT Bearer. No fluxo usado pela SPA, login e refresh gravam dois cookies:
 
----
+- `__Host-CineCatalog.AccessToken`: JWT de acesso;
+- `__Host-CineCatalog.RefreshToken`: token opaco de renovação.
+
+Ambos são `HttpOnly`, `Secure`, `SameSite=Strict` e usam `Path=/`. A resposta de login informa apenas as expirações; os valores não são expostos ao JavaScript. O token de acesso também pode ser recebido pelo header `Authorization: Bearer`.
+
+O refresh token é gerado criptograficamente, rotacionado a cada renovação e persistido somente como digest SHA-256. Cada JWT carrega o hash da sessão e, durante sua validação, a API confirma que a sessão ainda está ativa. Logout e troca de senha revogam a sessão atual.
+
+Outras proteções:
+
+- senhas com BCrypt;
+- assinatura JWT HMAC-SHA256, validação de issuer, audience, expiração e algoritmo, sem tolerância adicional de relógio;
+- chave JWT obrigatória com pelo menos 32 bytes;
+- política de autorização autenticada por padrão, com `[AllowAnonymous]` apenas nas rotas públicas;
+- limite de 5 requisições por minuto/IP em cadastro, login e refresh;
+- CORS para uma origem configurada e com credenciais;
+- headers de segurança e remoção do header de servidor;
+- erros de domínio/aplicação convertidos em `ProblemDetails`, sem stack trace na resposta.
+
+Como os cookies são `Secure`, use o perfil HTTPS (`https://localhost:7205`) para testar o fluxo de sessão no navegador.
 
 ## Endpoints
 
-Base local padrão: `http://localhost:5298`. Documentação interativa completa em `/swagger` (Development e Staging).
+Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swagger está disponível em `/swagger` **somente no ambiente Development**.
 
-### Auth: `api/Auth`
+### Auth — `/api/Auth`
 
-| Método | Rota | Autenticação | Descrição |
+| Método | Rota | Acesso | Descrição |
 |---|---|---|---|
-| `POST` | `/register` | Pública (rate limited) | Cadastra um novo usuário |
-| `POST` | `/login` | Pública (rate limited) | Autentica e retorna `accessToken` + `refreshToken` |
-| `POST` | `/refresh` | Pública | Renova o par de tokens a partir de um refresh token válido |
-| `GET` | `/me` | JWT | Retorna o perfil do usuário autenticado |
+| `POST` | `/register` | Público, limitado | Cadastra um usuário; retorna `201` com o perfil |
+| `POST` | `/login` | Público, limitado | Valida credenciais, inicia a sessão em cookies e retorna as expirações |
+| `POST` | `/refresh` | Público, limitado | Rotaciona a sessão usando o refresh token HttpOnly |
+| `POST` | `/logout` | Público | Revoga a sessão associada ao cookie, remove os cookies e retorna `204` |
+| `GET` | `/me` | JWT | Retorna o perfil atual |
 | `PUT` | `/me` | JWT | Atualiza nome, e-mail e avatar |
-| `PUT` | `/change-password` | JWT | Altera a senha do usuário autenticado |
-| `DELETE` | `/me` | JWT | Exclui a conta do usuário autenticado |
+| `PUT` | `/change-password` | JWT | Altera a senha, revoga a sessão e remove os cookies |
+| `DELETE` | `/me` | JWT | Exclui a conta e remove os cookies |
 
-### Movies: `api/Movies`
+### Movies — `/api/Movies`
 
-| Método | Rota | Autenticação | Descrição |
+| Método | Rota | Acesso | Descrição |
 |---|---|---|---|
-| `GET` | `/` | Pública | Lista paginada, com busca, filtros e ordenação (ver parâmetros abaixo) |
-| `GET` | `/trending` | Pública | Filmes em alta na semana, via TMDb |
-| `GET` | `/{id}` | Pública | Detalhes completos, incluindo avaliações |
-| `GET` | `/{id}/streaming-platforms` | Pública | Onde assistir no Brasil (assinatura, grátis, anúncios, aluguel, compra) |
-| `POST` | `/` | JWT | Cadastra um filme manualmente |
+| `GET` | `/` | Público | Lista paginada com busca, filtros e ordenação |
+| `GET` | `/trending` | Público | Obtém e importa filmes em alta do catálogo externo |
+| `GET` | `/{id}` | Público | Retorna detalhes e avaliações do filme |
+| `GET` | `/{id}/streaming-platforms` | Público | Retorna opções de streaming para o filme |
+| `POST` | `/` | JWT | Cria manualmente um filme |
 | `PUT` | `/{id}` | JWT | Atualiza um filme |
-| `DELETE` | `/{id}` | JWT | Remove um filme |
-| `POST` | `/{id}/reviews` | JWT | Adiciona uma avaliação (nota 1–10 + comentário) |
-| `GET` | `/{id}/reviews` | Pública | Lista as avaliações de um filme |
-| `PUT` | `/{id}/reviews/{reviewId}` | JWT (autor) | Atualiza uma avaliação própria |
-| `DELETE` | `/{id}/reviews/{reviewId}` | JWT (autor) | Remove uma avaliação própria |
+| `DELETE` | `/{id}` | JWT | Remove um filme e retorna `204` |
+| `POST` | `/{id}/reviews` | JWT | Adiciona avaliação com nota de **1 a 5** |
+| `GET` | `/{id}/reviews` | Público | Lista avaliações do filme |
+| `PUT` | `/{id}/reviews/{reviewId}` | JWT, autor | Atualiza uma avaliação própria |
+| `DELETE` | `/{id}/reviews/{reviewId}` | JWT, autor | Remove uma avaliação própria e retorna `204` |
 
-**Parâmetros de consulta em `GET /api/Movies`:**
+Parâmetros de `GET /api/Movies`:
 
-| Parâmetro | Tipo | Descrição |
+| Parâmetro | Tipo | Comportamento |
 |---|---|---|
-| `Search` | string | Busca por título; se o catálogo local não tiver resultado suficiente, aciona busca complementar no TMDb |
-| `Genre` | string | Filtra por gênero |
-| `Director` | string | Filtra por diretor |
-| `ReleaseYear` | int | Filtra por ano de lançamento |
-| `MinRating` | double | Nota média mínima |
-| `MinDuration` | int | Duração mínima em minutos |
-| `PageNumber` | int | Página atual (padrão `1`) |
-| `PageSize` | int | Itens por página (padrão `10`, **máximo 50**) |
-| `SortBy` | string | Campo de ordenação (padrão `Title`) |
-| `IsDescending` | bool | Inverte a ordenação (padrão `false`) |
+| `Search` | `string` | Busca em título, descrição e sinopse; também pode acionar enriquecimento externo |
+| `Genre` | `string` | Nome exato do gênero, sem diferenciar maiúsculas/minúsculas |
+| `Director` | `string` | Trecho do nome do diretor |
+| `ReleaseYear` | `int` | Ano exato |
+| `MinRating` | `double` | Média mínima das avaliações |
+| `MinDuration` | `int` | Duração mínima em minutos |
+| `PageNumber` | `int` | Página; padrão `1` |
+| `PageSize` | `int` | Itens por página; padrão `10`, máximo `50` |
+| `SortBy` | `string` | `Title`, `ReleaseYear`, `DurationMinutes`, `AverageRating` ou `CreatedAt` |
+| `IsDescending` | `bool` | Ordem descendente; padrão `false` |
 
-### Genres: `api/Genres`
+### Genres — `/api/Genres`
 
-| Método | Rota | Autenticação | Descrição |
+| Método | Rota | Acesso | Descrição |
 |---|---|---|---|
-| `GET` | `/` | Pública | Lista todos os gêneros |
-| `GET` | `/{id}` | Pública | Detalhe de um gênero |
+| `GET` | `/` | Público | Lista gêneros |
+| `GET` | `/{id}` | Público | Retorna um gênero |
 | `POST` | `/` | JWT | Cria um gênero |
-| `PUT` | `/{id}` | JWT | Atualiza um gênero |
-| `DELETE` | `/{id}` | JWT | Remove um gênero |
+| `PUT` | `/{id}` | JWT | Renomeia um gênero |
+| `DELETE` | `/{id}` | JWT | Remove um gênero e retorna `204` |
 
-### Favorites: `api/Favorites`
+### Favorites — `/api/Favorites`
 
-| Método | Rota | Autenticação | Descrição |
+| Método | Rota | Acesso | Descrição |
 |---|---|---|---|
-| `GET` | `/` | JWT | Lista os favoritos do usuário autenticado |
-| `POST` | `/{movieId}` | JWT | Adiciona um filme aos favoritos |
-| `DELETE` | `/{movieId}` | JWT | Remove um filme dos favoritos |
+| `GET` | `/` | JWT | Lista favoritos do usuário atual |
+| `POST` | `/{movieId}` | JWT | Adiciona o filme aos favoritos |
+| `DELETE` | `/{movieId}` | JWT | Remove o filme dos favoritos |
 
-### API Keys: `api/v1/ApiKeys`
+## Catálogo externo e resiliência
 
-| Método | Rota | Autenticação | Descrição |
-|---|---|---|---|
-| `POST` | `/` | JWT | Gera uma nova API Key (`cc_live_...`); o valor bruto só aparece nesta resposta |
-| `GET` | `/` | JWT | Lista as chaves do usuário (sem expor o valor bruto) |
-| `DELETE` | `/{id}/revoke` | JWT | Revoga uma chave imediatamente |
-| `POST` | `/{id}/renew` | JWT | Estende a validade de uma chave ativa |
+`IExternalMovieCatalog`, definido na Application, expõe busca, tendências, detalhes e streaming em modelos neutros. `TmdbClient`, na Infrastructure, implementa essa porta e mantém os DTOs `snake_case`, URLs e regras específicas do provedor fora do núcleo.
 
-### Health: `/health`
+Na busca textual, a aplicação consulta primeiro o SQL Server. Se houver menos de 5 resultados locais, importa no máximo 10 referências externas. A consulta de tendências importa no máximo 12. Itens externos inválidos são ignorados individualmente para que uma entrada ruim não invalide a resposta inteira.
 
-| Rota | Uso |
-|---|---|
-| `GET /health` | Status detalhado de todos os checks (DB, Redis, TMDb) em JSON |
-| `GET /health/live` | Liveness probe (Kubernetes) |
-| `GET /health/ready` | Readiness probe. Falha se DB, Redis ou TMDb estiverem indisponíveis |
+O pipeline HTTP do TMDb usa:
 
----
+- timeout configurável;
+- circuit breaker por proporção de falhas;
+- fallback controlado para falhas transitórias;
+- limite de 2 MB e profundidade máxima na leitura do JSON.
 
-## Cache, resiliência e idempotência
+O banco local é a fonte persistida do catálogo importado.
 
-- **Cache-aside com Redis**: a API busca primeiro no banco local; só consulta o TMDb quando necessário, reduzindo latência e uso de cota da API externa. Se o Redis estiver fora do ar, o `RedisHealthCheck` reporta `Degraded` e a aplicação segue funcionando (a chamada de cache falha de forma isolada, sem derrubar a requisição).
-- **Resiliência com Polly** em todas as chamadas HTTP ao TMDb: timeout por requisição, circuit breaker para interromper chamadas durante falhas repetidas e fallback controlado para preservar o funcionamento do catálogo.
-- **Leitura segura do JSON externo** com Newtonsoft.Json: contratos tipados com `JsonProperty`, profundidade limitada e respostas do TMDb limitadas a 2 MB.
-- **Idempotência**: qualquer requisição de escrita (`POST`/`PUT`/`PATCH`/`DELETE`) enviada com o header `Idempotency-Key` tem sua resposta cacheada por 24h. Reenvios com a mesma chave retornam a resposta original (`X-Cache-Lookup: HIT-Idempotent`) em vez de reprocessar a operação. Isso é importante para clientes que reenviam requisições após timeout de rede.
-- **Rate limiting em duas camadas**: um limitador dedicado e mais restritivo para `register`/`login` (5/min por IP) e um limitador global (100/min, por API Key quando presente, senão por IP).
+## Banco, migrações e seed
 
----
+O adaptador de persistência usa EF Core 8 e SQL Server. As migrations ficam em `src/CineCatalog.Infrastructure/Migrations`.
 
-## Health checks
+Ao iniciar fora do ambiente `Testing`, a API:
 
-Os três endpoints de saúde foram desenhados para orquestração em Kubernetes:
+1. executa `Database.MigrateAsync()`;
+2. verifica se já existem gêneros;
+3. insere os gêneros iniciais somente quando a tabela está vazia.
 
-- `/health/live` não verifica dependências externas. Apenas confirma que o processo está de pé (usado pelo `livenessProbe`).
-- `/health/ready` verifica banco de dados, Redis e TMDb, todos marcados com a tag `ready` (usado pelo `readinessProbe`, evitando que o pod receba tráfego antes de estar pronto).
-- `/health` retorna o relatório completo, com nome, status e duração de cada check. É útil para dashboards e depuração manual.
+O processo é idempotente e **nunca chama `EnsureDeleted`, não limpa tabelas e não recria o banco**. Se migração ou seed falhar, o erro é registrado pelo host.
 
----
+Restrições importantes também existem no banco: e-mail único, ID de catálogo externo único quando preenchido, uma avaliação por usuário/filme e favorito com chave composta.
 
 ## Como executar
 
 ### Pré-requisitos
 
-- [.NET SDK 8](https://dotnet.microsoft.com/download)
-- SQL Server ou LocalDB (ou Docker, veja abaixo)
-- Redis (opcional em desenvolvimento; a aplicação sobe mesmo sem ele, com o cache degradado)
-- Uma chave da [API do TMDb](https://www.themoviedb.org/settings/api) (gratuita)
+- [.NET SDK 8](https://dotnet.microsoft.com/download);
+- SQL Server. No Windows, a configuração padrão usa LocalDB;
+- credencial gratuita do [TMDb](https://www.themoviedb.org/settings/api) para busca, tendências e streaming externos.
 
-### Passo a passo local
+### Execução local
 
-```bash
-# 1. Restaurar dependências
-dotnet restore
+Na raiz do repositório:
 
-# 2. Configurar a chave do TMDb fora do controle de versão (obrigatório)
-dotnet user-secrets set "Tmdb:ApiKey" "sua-chave-aqui" --project "CineCatalog API"
+```powershell
+dotnet restore "CineCatalog API/CineCatalog API.csproj"
 
-# 3. Rodar
-dotnet run --project "CineCatalog API/CineCatalog API.csproj"
+dotnet user-secrets set "Jwt:Key" "substitua-por-uma-chave-local-segura-com-32-bytes-ou-mais" --project "CineCatalog API/CineCatalog API.csproj"
+dotnet user-secrets set "Tmdb:ApiKey" "sua-credencial-tmdb" --project "CineCatalog API/CineCatalog API.csproj"
+
+dotnet run --project "CineCatalog API/CineCatalog API.csproj" --launch-profile https
 ```
 
-O Swagger fica disponível em `http://localhost:5298/swagger` (ou na porta exibida pelo `dotnet run`). As migrações do EF Core e o *seed* inicial rodam automaticamente na subida da aplicação (`DbInitializer`).
+Acesse `https://localhost:7205/swagger`. O certificado HTTPS de desenvolvimento pode exigir confiança local:
 
----
+```powershell
+dotnet dev-certs https --trust
+```
+
+As migrações e o seed idempotente são executados automaticamente. A conexão padrão é `Server=(localdb)\mssqllocaldb;Database=CineCatalogDb;...`; em sistemas sem LocalDB, defina `ConnectionStrings__DefaultConnection` para uma instância SQL Server acessível.
 
 ## Configuração
 
-| Chave | Onde definir | Descrição |
-|---|---|---|
-| `ConnectionStrings:DefaultConnection` | `appsettings.{Environment}.json` / variável de ambiente | String de conexão do SQL Server |
-| `ConnectionStrings:Redis` | variável de ambiente | Endpoint do Redis (padrão `localhost:6379` se ausente) |
-| `Jwt:Key` / `Jwt:Issuer` / `Jwt:Audience` | variável de ambiente / Secret | Configuração do token JWT |
-| `Tmdb:ApiKey` | **.NET User Secrets** (dev) ou variável de ambiente/Secret (prod) | Chave/token de leitura da API do TMDb; nunca versionar |
-| `Tmdb:Resilience:*` | `appsettings.Development.json` / variável de ambiente | Timeout, limiar do circuit breaker e duração de abertura do circuito |
-| `FrontendUrl` | `appsettings.{Environment}.json` | Origem liberada no CORS |
+| Chave | Finalidade |
+|---|---|
+| `ConnectionStrings:DefaultConnection` | Conexão do SQL Server |
+| `Jwt:Key` | Segredo HMAC com pelo menos 32 bytes; obrigatório e não deve ser versionado |
+| `Jwt:Issuer` / `Jwt:Audience` | Emissor e audiência aceitos |
+| `Jwt:DurationInMinutes` | Duração do access token; padrão `15` |
+| `Jwt:RefreshTokenDurationInDays` | Duração da sessão renovável; padrão `7` |
+| `Tmdb:ApiKey` | API key v3 ou token de leitura v4 do serviço externo |
+| `Tmdb:BaseUrl` / `Tmdb:ImageBaseUrl` | Endpoints do provedor e das imagens |
+| `Tmdb:WatchRegion` | Região de streaming; padrão `BR` |
+| `Tmdb:Resilience:TimeoutSeconds` | Timeout de cada chamada externa |
+| `Tmdb:Resilience:FailureRatio` | Proporção que abre o circuito |
+| `Tmdb:Resilience:SamplingDurationSeconds` | Janela de amostragem do circuit breaker |
+| `Tmdb:Resilience:MinimumThroughput` | Volume mínimo antes de avaliar a proporção |
+| `Tmdb:Resilience:BreakDurationSeconds` | Tempo de abertura do circuito |
+| `FrontendUrl` | Única origem permitida pela política CORS; padrão `http://localhost:52011` |
 
-**Obtendo a chave do TMDb:**
+Use User Secrets em desenvolvimento e variáveis de ambiente/secret store em ambientes publicados. Em variáveis de ambiente, substitua `:` por `__`, por exemplo `Jwt__Key` e `Tmdb__ApiKey`.
 
-1. Crie uma conta gratuita em https://www.themoviedb.org/signup
-2. Gere uma API Key (v3) ou um Token de Leitura (v4) em https://www.themoviedb.org/settings/api
-3. Configure localmente com User Secrets (nunca cole a chave direto no `appsettings.json`):
-   ```bash
-   dotnet user-secrets set "Tmdb:ApiKey" "sua-chave-aqui"
-   ```
+## Docker
 
----
+O `docker-compose.yml` atual sobe **dois serviços**: SQL Server 2022 e a API.
 
-## Docker e Kubernetes
-
-### Docker Compose (ambiente completo local)
-
-```bash
-docker-compose up --build
+```powershell
+Copy-Item .env.example .env
+# Edite .env e substitua os três valores de exemplo.
+docker compose up --build
 ```
 
-Sobe três serviços: SQL Server, Redis e a API (portas `8080`/`8081`). As credenciais usadas no `docker-compose.yml` são valores de desenvolvimento. **Troque-as antes de qualquer uso além do seu ambiente local.**
+A API fica em `http://localhost:8080` e o SQL Server em `localhost:1433`. O compose exige e injeta `MSSQL_SA_PASSWORD`, `CINECATALOG_JWT_KEY` e `CINECATALOG_TMDB_API_KEY` a partir do `.env`; esse arquivo não deve ser versionado. No container, a última variável é mapeada para `Tmdb__ApiKey`.
 
-### Kubernetes
+O ambiente do compose é `Development`, portanto o Swagger fica em `http://localhost:8080/swagger`. O compose não configura certificado TLS; HTTPS deve ser terminado por infraestrutura própria fora desse ambiente local.
 
-Os manifests em [`k8s/`](k8s) descrevem um deployment pronto para escalar horizontalmente:
+## Testes e CI
 
-- **`deployment.yaml`**: 2 réplicas, `livenessProbe`/`readinessProbe` apontando para `/health/live` e `/health/ready`, limites de CPU/memória definidos, e strings de conexão injetadas via `secretKeyRef` (nunca em texto puro no manifest).
-- **`hpa.yaml`**: autoscaling entre 2 e 10 réplicas por utilização de CPU (70%) e memória (80%).
-- **`service.yaml`**: `ClusterIP` expondo a porta 80 para 8080.
-
-Antes de aplicar, crie o Secret referenciado pelo deployment:
-
-```bash
-kubectl create secret generic cinecatalog-secrets \
-  --from-literal=db-connection-string="<sua-connection-string>" \
-  --from-literal=redis-connection-string="<seu-redis-endpoint>"
+```powershell
+dotnet test "CineCatalog.Tests/CineCatalog.Tests.csproj"
 ```
 
-> Recomenda-se também mover `Jwt:Key` e `Tmdb:ApiKey` para o mesmo `Secret` (hoje herdados do `appsettings.json` base) antes de um deploy real, para que nenhum segredo de produção dependa de um valor presente no código-fonte.
+A suíte contém testes dos agregados e casos de uso, regras de arquitetura, round-trip relacional em SQLite, concorrência otimista, segurança dos controllers, integração de autenticação e do adaptador TMDb, incluindo `snake_case`, fallback, circuit breaker e timeout.
 
----
-
-## Testes
-
-```bash
-dotnet test
-```
-
-O projeto `CineCatalog.Tests` cobre as principais regras de negócio dos services e também valida a desserialização Newtonsoft.Json e os comportamentos de fallback, circuit breaker e timeout do cliente TMDb.
-
----
-
-## CineCatalog.SDK
-
-Um cliente .NET tipado (`CineCatalog.SDK`) para consumir a API sem escrever chamadas HTTP na mão. Útil em testes de integração ou em outros serviços .NET que precisem falar com o CineCatalog.
-
-```csharp
-var client = new CineCatalogClient("http://localhost:5298");
-
-// Autenticação por usuário (JWT)
-await client.LoginAsync("usuario@email.com", "senha123");
-
-// ...ou por API Key (integrações máquina-a-máquina)
-client.SetApiKey("cc_live_...");
-
-var filmes = await client.GetMoviesAsync(search: "matrix", pageSize: 20);
-var emAlta = await client.GetTrendingMoviesAsync();
-```
-
----
+O workflow `.github/workflows/ci.yml` restaura, compila com warnings como erros, executa testes com cobertura, publica a API e valida a construção da imagem Docker.
 
 ## Estrutura de pastas
 
 ```text
 CineCatalog-API/
-├── CineCatalog API/          # Projeto principal (Web API)
-│   ├── Application/          # Services, DTOs, Validators, Mappings
-│   ├── Controllers/          # Auth, Movies, Genres, Favorites, ApiKeys
-│   ├── Domain/                # Entities e Interfaces (contratos)
-│   ├── Infrastructure/        # EF Core, Repositórios, Segurança, TmdbClient
-│   ├── Middlewares/           # GlobalException, Idempotency
-│   ├── Extensions/            # DependencyInjection, Swagger, HealthChecks
-│   └── Migrations/            # Migrações do EF Core
-├── CineCatalog.SDK/           # Cliente .NET tipado para a API
-├── CineCatalog.Tests/         # Testes de unidade dos services
-├── k8s/                       # Manifests de Deployment, HPA e Service
+├── CineCatalog API/                  # Host e adaptadores HTTP
+│   ├── Controllers/                  # Auth, Movies, Genres e Favorites
+│   ├── Extensions/                   # Swagger
+│   ├── Middlewares/                  # Tradução global de exceções
+│   ├── Program.cs                    # Composition root e pipeline
+│   ├── appsettings*.json
+│   └── Dockerfile
+├── src/
+│   ├── CineCatalog.Domain/
+│   │   ├── Entities/                 # Movie, User, Genre, Review e Favorite
+│   │   ├── ValueObjects/             # Email, nota, metadados e streaming
+│   │   └── Exceptions/
+│   ├── CineCatalog.Application/
+│   │   ├── Interfaces/               # Portas de entrada
+│   │   ├── Ports/                    # Portas de saída
+│   │   ├── Services/                 # Casos de uso
+│   │   ├── DTOs/                     # Contratos de entrada e saída
+│   │   ├── Validators/
+│   │   └── Mappings/
+│   └── CineCatalog.Infrastructure/
+│       ├── Data/                     # DbContext, configurações, codec e seed
+│       ├── Migrations/
+│       ├── Repositories/             # Adaptadores EF Core
+│       ├── Security/                 # BCrypt, JWT e digest
+│       └── ExternalServices/Tmdb/    # Adaptador do catálogo externo
+├── CineCatalog.Tests/
 ├── docker-compose.yml
-└── Dockerfile
+├── API_STRUCTURE.md
+└── CineCatalog API.slnx
 ```
-
-Detalhamento arquivo a arquivo em [`API_STRUCTURE.md`](API_STRUCTURE.md).
-
----
 
 ## Projetos relacionados
 
 - [CineCatalog Web](https://github.com/Gabriel-Oliveira-Prado/CineCatalog.Web)
-
----
 
 ## Licença
 

@@ -1,6 +1,6 @@
 [
   {
-    "Name": "CineCatalog Web + API",
+    "Name": "CineCatalog API",
     "Projects": [
       {
         "Path": "CineCatalog API\\CineCatalog API.csproj",

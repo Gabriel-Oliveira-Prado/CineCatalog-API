@@ -1,0 +1,259 @@
+using CineCatalog_API.Application.DTOs;
+using CineCatalog_API.Application.DTOs.Common;
+using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Mappings;
+using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Domain.Entities;
+using CineCatalog_API.Domain.Exceptions;
+using CineCatalog_API.Domain.ValueObjects;
+
+namespace CineCatalog_API.Application.Services;
+
+public sealed class MovieService : IMovieService
+{
+    private readonly IMovieRepository _movieRepository;
+    private readonly IGenreRepository _genreRepository;
+    private readonly IReviewRepository _reviewRepository;
+    private readonly IUserRepository _userRepository;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IClock _clock;
+
+    public MovieService(
+        IMovieRepository movieRepository,
+        IGenreRepository genreRepository,
+        IReviewRepository reviewRepository,
+        IUserRepository userRepository,
+        IUnitOfWork unitOfWork,
+        IClock clock)
+    {
+        _movieRepository = movieRepository;
+        _genreRepository = genreRepository;
+        _reviewRepository = reviewRepository;
+        _userRepository = userRepository;
+        _unitOfWork = unitOfWork;
+        _clock = clock;
+    }
+
+    public async Task<MovieDetailResponse> CreateAsync(MovieCreateRequest request)
+    {
+        var now = _clock.UtcNow;
+        var genres = await ResolveGenresAsync(request.GenreIds);
+        var movie = Movie.CreateManual(
+            Guid.NewGuid(),
+            ToMetadata(request, now.Year),
+            genres,
+            StreamingPlatformsJson.ToDomain(request.StreamingPlatforms),
+            now);
+
+        await _movieRepository.AddAsync(movie);
+        await _unitOfWork.SaveChangesAsync();
+        return EntityMapper.ToDetailResponse(movie);
+    }
+
+    public async Task<PagedResult<MovieResponse>> GetFilteredAndPaginatedAsync(
+        MovieQueryParameters queryParams,
+        Guid? userId = null)
+    {
+        var (movies, totalCount) = await _movieRepository.GetFilteredAndPaginatedAsync(
+            queryParams.Search,
+            queryParams.Genre,
+            queryParams.Director,
+            queryParams.ReleaseYear,
+            queryParams.MinRating,
+            queryParams.MinDuration,
+            queryParams.PageNumber,
+            queryParams.PageSize,
+            queryParams.SortBy,
+            queryParams.IsDescending);
+
+        var responses = movies.Select(EntityMapper.ToResponse).ToList();
+        if (userId.HasValue && responses.Count > 0)
+        {
+            var reviewsByMovie = (await _reviewRepository.GetByUserIdAsync(userId.Value))
+                .GroupBy(review => review.MovieId)
+                .ToDictionary(group => group.Key, group => group.First().Rating.Value);
+
+            foreach (var movie in responses)
+            {
+                if (reviewsByMovie.TryGetValue(movie.Id, out var rating))
+                {
+                    movie.CurrentUserReviewRating = rating;
+                }
+            }
+        }
+
+        return new PagedResult<MovieResponse>(responses, totalCount, queryParams.PageNumber, queryParams.PageSize);
+    }
+
+    public async Task<MovieDetailResponse> GetByIdAsync(Guid id)
+    {
+        return EntityMapper.ToDetailResponse(await GetRequiredMovieWithDetailsAsync(id));
+    }
+
+    public async Task<MovieDetailResponse> UpdateAsync(Guid id, MovieUpdateRequest request)
+    {
+        var movie = await GetRequiredMovieWithDetailsAsync(id);
+        var now = _clock.UtcNow;
+        movie.UpdateDetails(
+            ToMetadata(request, now.Year, movie.BackdropUrl),
+            await ResolveGenresAsync(request.GenreIds),
+            StreamingPlatformsJson.ToDomain(request.StreamingPlatforms),
+            now);
+
+        await _unitOfWork.SaveChangesAsync();
+        return EntityMapper.ToDetailResponse(movie);
+    }
+
+    public async Task DeleteAsync(Guid id)
+    {
+        var movie = await _movieRepository.GetByIdAsync(id)
+            ?? throw new NotFoundException("Filme não encontrado.");
+
+        _movieRepository.Remove(movie);
+        await _unitOfWork.SaveChangesAsync();
+    }
+
+    public async Task<ReviewResponse> AddReviewAsync(
+        Guid movieId,
+        Guid userId,
+        ReviewCreateRequest request)
+    {
+        var user = await _userRepository.GetByIdAsync(userId)
+            ?? throw new NotFoundException("Usuário não encontrado.");
+        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+
+        try
+        {
+            var review = movie.AddReview(
+                Guid.NewGuid(),
+                userId,
+                ReviewScore.From(request.Rating),
+                request.Comment,
+                _clock.UtcNow);
+
+            await _unitOfWork.SaveChangesAsync();
+            return EntityMapper.ToResponse(review, user);
+        }
+        catch (DuplicateReviewException exception)
+        {
+            throw new ConflictException(exception.Message);
+        }
+    }
+
+    public async Task<ReviewResponse> UpdateReviewAsync(
+        Guid movieId,
+        Guid reviewId,
+        Guid userId,
+        ReviewUpdateRequest request)
+    {
+        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+
+        try
+        {
+            var review = movie.EditReview(
+                reviewId,
+                userId,
+                ReviewScore.From(request.Rating),
+                request.Comment,
+                _clock.UtcNow);
+
+            await _unitOfWork.SaveChangesAsync();
+            return EntityMapper.ToResponse(review);
+        }
+        catch (ReviewNotFoundDomainException exception)
+        {
+            throw new NotFoundException(exception.Message);
+        }
+        catch (ReviewOwnershipException)
+        {
+            throw new ForbiddenException("Você só pode editar suas próprias avaliações.");
+        }
+    }
+
+    public async Task DeleteReviewAsync(Guid movieId, Guid reviewId, Guid userId)
+    {
+        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+
+        try
+        {
+            movie.RemoveReview(reviewId, userId, _clock.UtcNow);
+            await _unitOfWork.SaveChangesAsync();
+        }
+        catch (ReviewNotFoundDomainException exception)
+        {
+            throw new NotFoundException(exception.Message);
+        }
+        catch (ReviewOwnershipException)
+        {
+            throw new ForbiddenException("Você só pode excluir suas próprias avaliações.");
+        }
+    }
+
+    public async Task<IEnumerable<ReviewResponse>> GetReviewsAsync(Guid movieId)
+    {
+        if (await _movieRepository.GetByIdAsync(movieId) is null)
+        {
+            throw new NotFoundException("Filme não encontrado.");
+        }
+
+        return (await _reviewRepository.GetByMovieIdAsync(movieId)).Select(review => EntityMapper.ToResponse(review));
+    }
+
+    private async Task<Movie> GetRequiredMovieWithDetailsAsync(Guid id)
+    {
+        return await _movieRepository.GetByIdWithDetailsAsync(id)
+            ?? throw new NotFoundException("Filme não encontrado.");
+    }
+
+    private async Task<IReadOnlyList<Genre>> ResolveGenresAsync(IEnumerable<Guid> genreIds)
+    {
+        var genres = new List<Genre>();
+        foreach (var genreId in genreIds.Distinct())
+        {
+            var genre = await _genreRepository.GetByIdAsync(genreId);
+            if (genre is null)
+            {
+                throw new BadRequestException($"O gênero com o ID '{genreId}' não foi encontrado.");
+            }
+
+            genres.Add(genre);
+        }
+
+        return genres;
+    }
+
+    private static MovieMetadata ToMetadata(MovieCreateRequest request, int currentYear)
+    {
+        return MovieMetadata.ForManual(
+            request.Title,
+            request.Description,
+            request.Synopsis,
+            request.Director,
+            request.Cast,
+            request.ReleaseYear,
+            request.DurationMinutes,
+            request.Rating,
+            request.ImageUrl,
+            backdropUrl: null,
+            request.TrailerUrl,
+            currentYear);
+    }
+
+    private static MovieMetadata ToMetadata(MovieUpdateRequest request, int currentYear, string? backdropUrl)
+    {
+        return MovieMetadata.ForManual(
+            request.Title,
+            request.Description,
+            request.Synopsis,
+            request.Director,
+            request.Cast,
+            request.ReleaseYear,
+            request.DurationMinutes,
+            request.Rating,
+            request.ImageUrl,
+            backdropUrl,
+            request.TrailerUrl,
+            currentYear);
+    }
+}

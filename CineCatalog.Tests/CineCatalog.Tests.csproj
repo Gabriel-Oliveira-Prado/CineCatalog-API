@@ -23,10 +23,14 @@
     <PackageReference Include="FluentAssertions" Version="6.12.0" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.12" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="8.0.12" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.12" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CineCatalog API\CineCatalog API.csproj" />
+    <ProjectReference Include="..\src\CineCatalog.Application\CineCatalog.Application.csproj" />
+    <ProjectReference Include="..\src\CineCatalog.Domain\CineCatalog.Domain.csproj" />
+    <ProjectReference Include="..\src\CineCatalog.Infrastructure\CineCatalog.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

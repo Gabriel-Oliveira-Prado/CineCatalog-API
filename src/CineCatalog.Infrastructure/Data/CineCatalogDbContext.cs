@@ -1,0 +1,93 @@
+using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Domain.Entities;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace CineCatalog_API.Infrastructure.Data
+{
+    public class CineCatalogDbContext : DbContext, IUnitOfWork
+    {
+        public CineCatalogDbContext(DbContextOptions<CineCatalogDbContext> options) : base(options)
+        {
+        }
+
+        public DbSet<User> Users => Set<User>();
+        public DbSet<Movie> Movies => Set<Movie>();
+        public DbSet<Genre> Genres => Set<Genre>();
+        public DbSet<Review> Reviews => Set<Review>();
+        public DbSet<Favorite> Favorites => Set<Favorite>();
+
+        public override int SaveChanges()
+        {
+            return SaveChanges(acceptAllChangesOnSuccess: true);
+        }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            try
+            {
+                return base.SaveChanges(acceptAllChangesOnSuccess);
+            }
+            catch (DbUpdateConcurrencyException exception)
+            {
+                throw CreateConcurrencyConflict(exception);
+            }
+            catch (DbUpdateException exception) when (IsSqlServerUniqueConstraintViolation(exception))
+            {
+                throw CreateUniqueConstraintConflict(exception);
+            }
+        }
+
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            return SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
+        }
+
+        public override async Task<int> SaveChangesAsync(
+            bool acceptAllChangesOnSuccess,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException exception)
+            {
+                throw CreateConcurrencyConflict(exception);
+            }
+            catch (DbUpdateException exception) when (IsSqlServerUniqueConstraintViolation(exception))
+            {
+                throw CreateUniqueConstraintConflict(exception);
+            }
+        }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.ApplyConfigurationsFromAssembly(typeof(CineCatalogDbContext).Assembly);
+        }
+
+        private static bool IsSqlServerUniqueConstraintViolation(DbUpdateException exception)
+        {
+            return exception.InnerException is SqlException sqlException
+                && sqlException.Errors
+                    .Cast<SqlError>()
+                    .Any(error => error.Number is 2601 or 2627);
+        }
+
+        private static ConflictException CreateConcurrencyConflict(DbUpdateConcurrencyException exception)
+        {
+            return new ConflictException(
+                "O registro foi alterado por outra operação. Recarregue os dados e tente novamente.",
+                exception);
+        }
+
+        private static ConflictException CreateUniqueConstraintConflict(DbUpdateException exception)
+        {
+            return new ConflictException(
+                "Já existe um registro com os mesmos dados.",
+                exception);
+        }
+    }
+}

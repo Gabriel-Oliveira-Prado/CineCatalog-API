@@ -27,6 +27,7 @@ services:
       - Jwt__Audience=CineCatalogClient
       - Jwt__DurationInMinutes=15
       - Jwt__RefreshTokenDurationInDays=7
+      - Tmdb__ApiKey=${CINECATALOG_TMDB_API_KEY:?Configure CINECATALOG_TMDB_API_KEY in .env}
     depends_on:
       - db
 

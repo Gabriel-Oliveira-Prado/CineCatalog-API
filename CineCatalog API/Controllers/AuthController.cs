@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Interfaces;
-using CineCatalog_API.Infrastructure.Security;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -15,8 +14,8 @@ namespace CineCatalog_API.Controllers
     [Route("api/[controller]")]
     public class AuthController : ControllerBase
     {
-        public const string AccessTokenCookieName = AuthCookieNames.AccessToken;
-        public const string RefreshTokenCookieName = AuthCookieNames.RefreshToken;
+        public const string AccessTokenCookieName = "__Host-CineCatalog.AccessToken";
+        public const string RefreshTokenCookieName = "__Host-CineCatalog.RefreshToken";
 
         private readonly IAuthService _authService;
         private readonly IValidator<UserRegisterRequest> _registerValidator;

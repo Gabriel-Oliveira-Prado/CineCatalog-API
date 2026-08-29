@@ -1,100 +1,122 @@
-using System;
-using System.Threading.Tasks;
-using Moq;
-using Xunit;
-using FluentAssertions;
 using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.Services;
 using CineCatalog_API.Domain.Entities;
-using CineCatalog_API.Domain.Interfaces;
+using CineCatalog_API.Domain.ValueObjects;
+using FluentAssertions;
+using Moq;
+using Xunit;
 
-namespace CineCatalog.Tests.Services
+namespace CineCatalog.Tests.Services;
+
+public sealed class FavoriteServiceTests
 {
-    public class FavoriteServiceTests
+    private static readonly DateTime Now = new(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
+
+    private readonly Mock<IFavoriteRepository> _favoriteRepository = new();
+    private readonly Mock<IMovieRepository> _movieRepository = new();
+    private readonly Mock<IUserRepository> _userRepository = new();
+    private readonly Mock<IReviewRepository> _reviewRepository = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly FavoriteService _service;
+
+    public FavoriteServiceTests()
     {
-        private readonly Mock<IFavoriteRepository> _favoriteRepositoryMock;
-        private readonly Mock<IMovieRepository> _movieRepositoryMock;
-        private readonly Mock<IUserRepository> _userRepositoryMock;
-        private readonly Mock<IReviewRepository> _reviewRepositoryMock;
-        private readonly FavoriteService _favoriteService;
+        _service = new FavoriteService(
+            _favoriteRepository.Object,
+            _movieRepository.Object,
+            _userRepository.Object,
+            _reviewRepository.Object,
+            _unitOfWork.Object);
+    }
 
-        public FavoriteServiceTests()
-        {
-            _favoriteRepositoryMock = new Mock<IFavoriteRepository>();
-            _movieRepositoryMock = new Mock<IMovieRepository>();
-            _userRepositoryMock = new Mock<IUserRepository>();
-            _reviewRepositoryMock = new Mock<IReviewRepository>();
+    [Fact]
+    public async Task AddAsync_ShouldAddFavorite_WhenValid()
+    {
+        var userId = Guid.NewGuid();
+        var movieId = Guid.NewGuid();
 
-            _favoriteService = new FavoriteService(
-                _favoriteRepositoryMock.Object,
-                _movieRepositoryMock.Object,
-                _userRepositoryMock.Object,
-                _reviewRepositoryMock.Object
-            );
-        }
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(CreateUser(userId));
+        _movieRepository.Setup(repository => repository.GetByIdAsync(movieId)).ReturnsAsync(CreateMovie(movieId));
+        _favoriteRepository
+            .Setup(repository => repository.GetAsync(userId, movieId))
+            .ReturnsAsync((Favorite?)null);
 
-        [Fact]
-        public async Task AddAsync_ShouldAddFavorite_WhenValid()
-        {
-            // Arrange
-            var userId = Guid.NewGuid();
-            var movieId = Guid.NewGuid();
-            var user = new User { Id = userId };
-            var movie = new Movie { Id = movieId };
+        await _service.AddAsync(userId, movieId);
 
-            _userRepositoryMock.Setup(r => r.GetByIdAsync(userId)).ReturnsAsync(user);
-            _movieRepositoryMock.Setup(r => r.GetByIdAsync(movieId)).ReturnsAsync(movie);
-            _favoriteRepositoryMock.Setup(r => r.GetAsync(userId, movieId)).ReturnsAsync((Favorite?)null);
+        _favoriteRepository.Verify(repository => repository.AddAsync(It.Is<Favorite>(favorite =>
+            favorite.UserId == userId && favorite.MovieId == movieId)), Times.Once);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-            // Act
-            await _favoriteService.AddAsync(userId, movieId);
+    [Fact]
+    public async Task AddAsync_ShouldThrowConflictException_WhenAlreadyFavorited()
+    {
+        var userId = Guid.NewGuid();
+        var movieId = Guid.NewGuid();
 
-            // Assert
-            _favoriteRepositoryMock.Verify(r => r.AddAsync(It.Is<Favorite>(f => 
-                f.UserId == userId && f.MovieId == movieId)), Times.Once);
-        }
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(CreateUser(userId));
+        _movieRepository.Setup(repository => repository.GetByIdAsync(movieId)).ReturnsAsync(CreateMovie(movieId));
+        _favoriteRepository
+            .Setup(repository => repository.GetAsync(userId, movieId))
+            .ReturnsAsync(Favorite.Create(userId, movieId));
 
-        [Fact]
-        public async Task AddAsync_ShouldThrowConflictException_WhenAlreadyFavorited()
-        {
-            // Arrange
-            var userId = Guid.NewGuid();
-            var movieId = Guid.NewGuid();
-            var user = new User { Id = userId };
-            var movie = new Movie { Id = movieId };
-            var existingFavorite = new Favorite { UserId = userId, MovieId = movieId };
+        Func<Task> act = () => _service.AddAsync(userId, movieId);
 
-            _userRepositoryMock.Setup(r => r.GetByIdAsync(userId)).ReturnsAsync(user);
-            _movieRepositoryMock.Setup(r => r.GetByIdAsync(movieId)).ReturnsAsync(movie);
-            _favoriteRepositoryMock.Setup(r => r.GetAsync(userId, movieId)).ReturnsAsync(existingFavorite);
+        await act.Should().ThrowAsync<ConflictException>()
+            .WithMessage("Este filme já está na sua lista de favoritos.");
+        _favoriteRepository.Verify(repository => repository.AddAsync(It.IsAny<Favorite>()), Times.Never);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 
-            // Act
-            Func<Task> act = async () => await _favoriteService.AddAsync(userId, movieId);
+    [Fact]
+    public async Task AddAsync_ShouldThrowNotFoundException_WhenMovieDoesNotExist()
+    {
+        var userId = Guid.NewGuid();
+        var movieId = Guid.NewGuid();
 
-            // Assert
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("Este filme já está na sua lista de favoritos.");
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(CreateUser(userId));
+        _movieRepository.Setup(repository => repository.GetByIdAsync(movieId)).ReturnsAsync((Movie?)null);
 
-            _favoriteRepositoryMock.Verify(r => r.AddAsync(It.IsAny<Favorite>()), Times.Never);
-        }
+        Func<Task> act = () => _service.AddAsync(userId, movieId);
 
-        [Fact]
-        public async Task AddAsync_ShouldThrowNotFoundException_WhenMovieDoesNotExist()
-        {
-            // Arrange
-            var userId = Guid.NewGuid();
-            var movieId = Guid.NewGuid();
-            var user = new User { Id = userId };
+        await act.Should().ThrowAsync<NotFoundException>()
+            .WithMessage("Filme não encontrado.");
+        _favoriteRepository.Verify(repository => repository.AddAsync(It.IsAny<Favorite>()), Times.Never);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 
-            _userRepositoryMock.Setup(r => r.GetByIdAsync(userId)).ReturnsAsync(user);
-            _movieRepositoryMock.Setup(r => r.GetByIdAsync(movieId)).ReturnsAsync((Movie?)null);
+    private static User CreateUser(Guid id)
+    {
+        return User.Register(
+            id,
+            "Favorite User",
+            EmailAddress.Create($"{id:N}@example.com"),
+            "hashed-password",
+            Now);
+    }
 
-            // Act
-            Func<Task> act = async () => await _favoriteService.AddAsync(userId, movieId);
+    private static Movie CreateMovie(Guid id)
+    {
+        var metadata = MovieMetadata.ForManual(
+            "Favorite Movie",
+            "Description",
+            "A sufficiently complete synopsis",
+            "Director Name",
+            "Actor One",
+            2024,
+            100,
+            "Livre",
+            "https://example.com/poster.jpg",
+            null,
+            string.Empty,
+            Now.Year);
 
-            // Assert
-            await act.Should().ThrowAsync<NotFoundException>()
-                .WithMessage("Filme não encontrado.");
-        }
+        return Movie.CreateManual(
+            id,
+            metadata,
+            new[] { Genre.Create(Guid.NewGuid(), "Drama") },
+            StreamingCatalog.Empty,
+            Now);
     }
 }

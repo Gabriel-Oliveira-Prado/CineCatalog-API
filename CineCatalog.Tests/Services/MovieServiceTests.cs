@@ -1,148 +1,154 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using Moq;
-using Xunit;
-using FluentAssertions;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.Services;
 using CineCatalog_API.Domain.Entities;
-using CineCatalog_API.Domain.Interfaces;
+using CineCatalog_API.Domain.ValueObjects;
+using FluentAssertions;
+using Moq;
+using Xunit;
 
-namespace CineCatalog.Tests.Services
+namespace CineCatalog.Tests.Services;
+
+public sealed class MovieServiceTests
 {
-    public class MovieServiceTests
+    private static readonly DateTime Now = new(2026, 8, 29, 12, 0, 0, DateTimeKind.Utc);
+
+    private readonly Mock<IMovieRepository> _movieRepository = new();
+    private readonly Mock<IGenreRepository> _genreRepository = new();
+    private readonly Mock<IReviewRepository> _reviewRepository = new();
+    private readonly Mock<IUserRepository> _userRepository = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly Mock<IClock> _clock = new();
+    private readonly MovieService _service;
+
+    public MovieServiceTests()
     {
-        private readonly Mock<IMovieRepository> _movieRepositoryMock;
-        private readonly Mock<IGenreRepository> _genreRepositoryMock;
-        private readonly Mock<IReviewRepository> _reviewRepositoryMock;
-        private readonly Mock<IUserRepository> _userRepositoryMock;
-        private readonly MovieService _movieService;
+        _clock.SetupGet(clock => clock.UtcNow).Returns(Now);
+        _service = new MovieService(
+            _movieRepository.Object,
+            _genreRepository.Object,
+            _reviewRepository.Object,
+            _userRepository.Object,
+            _unitOfWork.Object,
+            _clock.Object);
+    }
 
-        public MovieServiceTests()
+    [Fact]
+    public async Task AddReviewAsync_ShouldAddReviewAndUpdateMovieRating_WhenValid()
+    {
+        var movieId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var previousReviewerId = Guid.NewGuid();
+        var user = CreateUser(userId, "Reviewer");
+        var movie = CreateMovie(movieId);
+        movie.AddReview(
+            Guid.NewGuid(),
+            previousReviewerId,
+            ReviewScore.From(4),
+            "Muito bom",
+            Now.AddHours(-1));
+
+        var request = new ReviewCreateRequest
         {
-            _movieRepositoryMock = new Mock<IMovieRepository>();
-            _genreRepositoryMock = new Mock<IGenreRepository>();
-            _reviewRepositoryMock = new Mock<IReviewRepository>();
-            _userRepositoryMock = new Mock<IUserRepository>();
+            Rating = 5,
+            Comment = "Incrível!"
+        };
 
-            _movieService = new MovieService(
-                _movieRepositoryMock.Object,
-                _genreRepositoryMock.Object,
-                _reviewRepositoryMock.Object,
-                _userRepositoryMock.Object
-            );
-        }
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
+        _movieRepository.Setup(repository => repository.GetByIdWithDetailsAsync(movieId)).ReturnsAsync(movie);
 
-        [Fact]
-        public async Task AddReviewAsync_ShouldAddReviewAndUpdateMovieRating_WhenValid()
-        {
-            // Arrange
-            var movieId = Guid.NewGuid();
-            var userId = Guid.NewGuid();
-            var user = new User { Id = userId, Name = "Reviewer" };
-            var movie = new Movie { Id = movieId, Title = "Movie Title", AverageRating = 0.0, ReviewsCount = 0 };
+        var result = await _service.AddReviewAsync(movieId, userId, request);
 
-            var request = new ReviewCreateRequest
-            {
-                Rating = 5,
-                Comment = "Incrível!"
-            };
+        result.Rating.Should().Be(request.Rating);
+        result.Comment.Should().Be(request.Comment);
+        result.UserName.Should().Be(user.Name);
+        movie.AverageRating.Should().Be(4.5);
+        movie.ReviewsCount.Should().Be(2);
+        movie.Reviews.Should().ContainSingle(review =>
+            review.UserId == userId
+            && review.Rating == ReviewScore.From(request.Rating));
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
 
-            _userRepositoryMock
-                .Setup(r => r.GetByIdAsync(userId))
-                .ReturnsAsync(user);
+    [Fact]
+    public async Task AddReviewAsync_ShouldThrowConflictException_WhenUserHasAlreadyReviewedMovie()
+    {
+        var movieId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var user = CreateUser(userId);
+        var movie = CreateMovie(movieId);
+        movie.AddReview(Guid.NewGuid(), userId, ReviewScore.From(3), null, Now.AddHours(-1));
 
-            _movieRepositoryMock
-                .Setup(r => r.GetByIdWithDetailsAsync(movieId))
-                .ReturnsAsync(movie);
+        _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
+        _movieRepository.Setup(repository => repository.GetByIdWithDetailsAsync(movieId)).ReturnsAsync(movie);
 
-            _reviewRepositoryMock
-                .Setup(r => r.GetByUserAndMovieAsync(userId, movieId))
-                .ReturnsAsync((Review?)null);
+        Func<Task> act = () => _service.AddReviewAsync(
+            movieId,
+            userId,
+            new ReviewCreateRequest { Rating = 5, Comment = "Outra avaliação" });
 
-            // Mock database reviews list returning our new review + a pre-existing 4-star review
-            var seededReviews = new List<Review>
-            {
-                new Review { Rating = 5, MovieId = movieId, UserId = userId },
-                new Review { Rating = 4, MovieId = movieId, UserId = Guid.NewGuid() }
-            };
+        await act.Should().ThrowAsync<ConflictException>()
+            .WithMessage("Você já avaliou este filme anteriormente.");
+        movie.Reviews.Should().HaveCount(1);
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 
-            _reviewRepositoryMock
-                .Setup(r => r.GetByMovieIdAsync(movieId))
-                .ReturnsAsync(seededReviews);
+    [Fact]
+    public async Task AddReviewAsync_ShouldThrowNotFoundException_WhenMovieDoesNotExist()
+    {
+        var movieId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
 
-            // Act
-            var result = await _movieService.AddReviewAsync(movieId, userId, request);
+        _userRepository
+            .Setup(repository => repository.GetByIdAsync(userId))
+            .ReturnsAsync(CreateUser(userId));
+        _movieRepository
+            .Setup(repository => repository.GetByIdWithDetailsAsync(movieId))
+            .ReturnsAsync((Movie?)null);
 
-            // Assert
-            result.Should().NotBeNull();
-            result.Rating.Should().Be(request.Rating);
-            result.Comment.Should().Be(request.Comment);
-            result.UserName.Should().Be(user.Name);
+        Func<Task> act = () => _service.AddReviewAsync(
+            movieId,
+            userId,
+            new ReviewCreateRequest { Rating = 4 });
 
-            // Recalculated: (5 + 4) / 2 = 4.5
-            movie.AverageRating.Should().Be(4.5);
-            movie.ReviewsCount.Should().Be(2);
+        await act.Should().ThrowAsync<NotFoundException>()
+            .WithMessage("Filme não encontrado.");
+        _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
 
-            _reviewRepositoryMock.Verify(r => r.AddAsync(It.Is<Review>(rev => 
-                rev.MovieId == movieId && 
-                rev.UserId == userId && 
-                rev.Rating == request.Rating)), Times.Once);
+    private static User CreateUser(Guid id, string name = "Test User")
+    {
+        return User.Register(
+            id,
+            name,
+            EmailAddress.Create($"{id:N}@example.com"),
+            "hashed-password",
+            Now.AddDays(-30));
+    }
 
-            _movieRepositoryMock.Verify(r => r.UpdateAsync(movie), Times.Once);
-        }
+    private static Movie CreateMovie(Guid id)
+    {
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        var metadata = MovieMetadata.ForManual(
+            "Movie Title",
+            "Description",
+            "A sufficiently complete synopsis",
+            "Director Name",
+            "Actor One, Actor Two",
+            2024,
+            120,
+            "14",
+            "https://example.com/poster.jpg",
+            null,
+            "https://example.com/trailer",
+            Now.Year);
 
-        [Fact]
-        public async Task AddReviewAsync_ShouldThrowConflictException_WhenUserHasAlreadyReviewedMovie()
-        {
-            // Arrange
-            var movieId = Guid.NewGuid();
-            var userId = Guid.NewGuid();
-            var user = new User { Id = userId };
-            var movie = new Movie { Id = movieId };
-            var existingReview = new Review { MovieId = movieId, UserId = userId };
-
-            var request = new ReviewCreateRequest { Rating = 3 };
-
-            _userRepositoryMock.Setup(r => r.GetByIdAsync(userId)).ReturnsAsync(user);
-            _movieRepositoryMock.Setup(r => r.GetByIdWithDetailsAsync(movieId)).ReturnsAsync(movie);
-            
-            _reviewRepositoryMock
-                .Setup(r => r.GetByUserAndMovieAsync(userId, movieId))
-                .ReturnsAsync(existingReview);
-
-            // Act
-            Func<Task> act = async () => await _movieService.AddReviewAsync(movieId, userId, request);
-
-            // Assert
-            await act.Should().ThrowAsync<ConflictException>()
-                .WithMessage("Você já avaliou este filme anteriormente.");
-
-            _reviewRepositoryMock.Verify(r => r.AddAsync(It.IsAny<Review>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task AddReviewAsync_ShouldThrowNotFoundException_WhenMovieDoesNotExist()
-        {
-            // Arrange
-            var movieId = Guid.NewGuid();
-            var userId = Guid.NewGuid();
-            var user = new User { Id = userId };
-
-            var request = new ReviewCreateRequest { Rating = 4 };
-
-            _userRepositoryMock.Setup(r => r.GetByIdAsync(userId)).ReturnsAsync(user);
-            _movieRepositoryMock.Setup(r => r.GetByIdWithDetailsAsync(movieId)).ReturnsAsync((Movie?)null);
-
-            // Act
-            Func<Task> act = async () => await _movieService.AddReviewAsync(movieId, userId, request);
-
-            // Assert
-            await act.Should().ThrowAsync<NotFoundException>()
-                .WithMessage("Filme não encontrado.");
-        }
+        return Movie.CreateManual(
+            id,
+            metadata,
+            new[] { genre },
+            StreamingCatalog.Empty,
+            Now.AddDays(-1));
     }
 }

@@ -2,12 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Domain.Entities;
+using CineCatalog_API.Domain.ValueObjects;
 using CineCatalog_API.Infrastructure.Data;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -85,6 +87,74 @@ public class AuthenticationSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task DeleteAccount_ShouldRemoveOwnedReviewsAndRecalculateMovieRating()
+    {
+        await using var factory = CreateFactory();
+        using var client = CreateClient(factory);
+        var credentials = await RegisterAsync(client);
+        using var login = await LoginAsync(client, credentials.Email, credentials.Password);
+        var cookieHeader = CreateCookieHeader(GetSetCookies(login));
+        var now = DateTime.UtcNow;
+        var movieId = Guid.NewGuid();
+        Guid deletedUserId;
+        Guid remainingUserId;
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>();
+            var registeredUsers = await database.Users.ToListAsync();
+            var deletedUser = registeredUsers.Single(user => user.Email.Value == credentials.Email);
+            deletedUserId = deletedUser.Id;
+            remainingUserId = Guid.NewGuid();
+            var remainingUser = User.Register(
+                remainingUserId,
+                "Remaining User",
+                EmailAddress.Create($"remaining.{Guid.NewGuid():N}@example.com"),
+                "remaining-user-password-hash",
+                now);
+            var metadata = MovieMetadata.ForManual(
+                "Account deletion movie",
+                "Integration test",
+                "A movie used to verify aggregate consistency after account deletion.",
+                "Test Director",
+                "Test Cast",
+                now.Year,
+                120,
+                "12",
+                "https://images.example.com/poster.jpg",
+                backdropUrl: null,
+                "https://videos.example.com/trailer",
+                now.Year);
+            var movie = Movie.CreateManual(
+                movieId,
+                metadata,
+                new[] { Genre.Create(Guid.NewGuid(), "Drama") },
+                StreamingCatalog.Empty,
+                now);
+            movie.AddReview(Guid.NewGuid(), deletedUserId, ReviewScore.From(4), "Removed", now.AddMinutes(1));
+            movie.AddReview(Guid.NewGuid(), remainingUserId, ReviewScore.From(2), "Kept", now.AddMinutes(2));
+
+            database.Users.Add(remainingUser);
+            database.Movies.Add(movie);
+            await database.SaveChangesAsync();
+        }
+
+        using var delete = await SendWithCookiesAsync(client, HttpMethod.Delete, "/api/auth/me", cookieHeader);
+
+        delete.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var verificationScope = factory.Services.CreateAsyncScope();
+        var verificationDatabase = verificationScope.ServiceProvider.GetRequiredService<CineCatalogDbContext>();
+        var persistedMovie = await verificationDatabase.Movies
+            .Include(movie => movie.Reviews)
+            .SingleAsync(movie => movie.Id == movieId);
+        persistedMovie.Reviews.Should().ContainSingle(review => review.UserId == remainingUserId);
+        persistedMovie.ReviewsCount.Should().Be(1);
+        persistedMovie.AverageRating.Should().Be(2);
+        (await verificationDatabase.Users.AnyAsync(user => user.Id == deletedUserId)).Should().BeFalse();
+        (await verificationDatabase.Users.AnyAsync(user => user.Id == remainingUserId)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ExpiredAccessToken_ShouldBeRejected_AndRefreshShouldRestoreSession()
     {
         await using var factory = CreateFactory(accessTokenDurationMinutes: "0.05");
@@ -112,19 +182,14 @@ public class AuthenticationSecurityIntegrationTests
     [Fact]
     public async Task ExpiredServerSession_ShouldRejectAccessTokenAndRefreshToken()
     {
-        await using var factory = CreateFactory();
+        var clock = new TestClock(DateTime.UtcNow);
+        await using var factory = CreateFactory(clock: clock);
         using var client = CreateClient(factory);
         var credentials = await RegisterAsync(client);
         using var login = await LoginAsync(client, credentials.Email, credentials.Password);
         var cookieHeader = CreateCookieHeader(GetSetCookies(login));
 
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>();
-            var user = await database.Users.SingleAsync(candidate => candidate.Email == credentials.Email);
-            user.RefreshTokenExpiry = DateTime.UtcNow.AddSeconds(-1);
-            await database.SaveChangesAsync();
-        }
+        clock.Advance(TimeSpan.FromDays(8));
 
         using var profile = await SendWithCookiesAsync(client, HttpMethod.Get, "/api/auth/me", cookieHeader);
         profile.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -203,30 +268,32 @@ public class AuthenticationSecurityIntegrationTests
         rateLimited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(string accessTokenDurationMinutes = "15")
+    private static WebApplicationFactory<Program> CreateFactory(
+        string accessTokenDurationMinutes = "15",
+        TestClock? clock = null)
     {
         var databaseName = $"CineCatalogSecurityTests-{Guid.NewGuid():N}";
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
-            builder.ConfigureAppConfiguration((_, configuration) =>
-            {
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:DefaultConnection"] = "Server=unused-for-in-memory-tests",
-                    ["Jwt:Key"] = JwtKey,
-                    ["Jwt:Issuer"] = "CineCatalogAPI",
-                    ["Jwt:Audience"] = "CineCatalogClient",
-                    ["Jwt:DurationInMinutes"] = accessTokenDurationMinutes,
-                    ["Jwt:RefreshTokenDurationInDays"] = "7",
-                    ["FrontendUrl"] = FrontendOrigin
-                });
-            });
+            builder.UseSetting("ConnectionStrings:DefaultConnection", "Server=unused-for-in-memory-tests");
+            builder.UseSetting("Jwt:Key", JwtKey);
+            builder.UseSetting("Jwt:Issuer", "CineCatalogAPI");
+            builder.UseSetting("Jwt:Audience", "CineCatalogClient");
+            builder.UseSetting("Jwt:DurationInMinutes", accessTokenDurationMinutes);
+            builder.UseSetting("Jwt:RefreshTokenDurationInDays", "7");
+            builder.UseSetting("FrontendUrl", FrontendOrigin);
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<CineCatalogDbContext>();
                 services.RemoveAll<DbContextOptions<CineCatalogDbContext>>();
                 services.AddDbContext<CineCatalogDbContext>(options => options.UseInMemoryDatabase(databaseName));
+
+                if (clock is not null)
+                {
+                    services.RemoveAll<IClock>();
+                    services.AddSingleton<IClock>(clock);
+                }
             });
         });
     }
@@ -303,5 +370,20 @@ public class AuthenticationSecurityIntegrationTests
         var cookie = setCookies.Single(value => value.StartsWith(cookieName + "=", StringComparison.Ordinal));
         var pair = cookie.Split(';', 2)[0];
         return pair[(pair.IndexOf('=') + 1)..];
+    }
+
+    private sealed class TestClock : IClock
+    {
+        public TestClock(DateTime utcNow)
+        {
+            UtcNow = utcNow;
+        }
+
+        public DateTime UtcNow { get; private set; }
+
+        public void Advance(TimeSpan duration)
+        {
+            UtcNow = UtcNow.Add(duration);
+        }
     }
 }

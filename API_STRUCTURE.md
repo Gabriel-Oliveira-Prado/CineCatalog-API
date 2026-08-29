@@ -1,76 +1,185 @@
-# Estrutura de Pastas e Arquivos - CineCatalog API
+# Estrutura e arquitetura da CineCatalog API
 
-Este documento descreve detalhadamente a arquitetura de pastas e arquivos da **API** (Backend) do CineCatalog, explicando as responsabilidades de cada componente e camada.
+Este documento descreve a organização atual do backend. A solução aplica DDD e arquitetura hexagonal: as regras e invariantes ficam no núcleo da API, enquanto HTTP, SQL Server, JWT, BCrypt e TMDb são detalhes conectados por portas e adaptadores.
 
----
+## Visão geral da solução
 
-## Estrutura da Solução (.slnx)
+```text
+CineCatalog-API/
+├── CineCatalog API/                 # Host ASP.NET Core e adaptadores HTTP de entrada
+├── src/
+│   ├── CineCatalog.Domain/          # Modelo e regras de domínio
+│   ├── CineCatalog.Application/     # Casos de uso e portas
+│   └── CineCatalog.Infrastructure/  # Adaptadores de saída
+├── CineCatalog.Tests/               # Testes unitários, de integração e de arquitetura
+├── docs/                            # Recursos da documentação
+├── CineCatalog API.slnx
+├── docker-compose.yml
+└── README.md
+```
 
-A solução está estruturada com base na arquitetura em camadas (Clean/Onion Architecture simplificada), separando as regras de domínio, aplicação, infraestrutura e interface de API em diretórios organizados:
+Os projetos respeitam esta direção de dependência:
 
-* `/CineCatalog API` - Projeto principal da API RESTful (ASP.NET Core 8.0 Web API).
-* `/CineCatalog.Tests` - Projeto contendo testes de unidade para os serviços e regras de negócio.
-* `CineCatalog API.slnx` - Arquivo de solução moderno do Visual Studio contendo a referência dos projetos.
-* `docker-compose.yml` - Arquivo de orquestração para rodar a aplicação em containers Docker.
+```text
+CineCatalog.Domain          -> nenhuma camada da solução
+CineCatalog.Application     -> CineCatalog.Domain
+CineCatalog.Infrastructure  -> CineCatalog.Application + CineCatalog.Domain
+CineCatalog API             -> CineCatalog.Application + CineCatalog.Infrastructure
+```
 
----
+O projeto `CineCatalog.Tests/Architecture/ArchitectureTests.cs` protege essas restrições. O domínio também é verificado para depender somente das bibliotecas-base do .NET.
 
-## Detalhamento do Projeto Principal (`CineCatalog API`)
+## `src/CineCatalog.Domain`
 
-Abaixo estão descritos cada um dos diretórios e arquivos de maior relevância dentro do diretório `/CineCatalog API/CineCatalog API`:
+É o centro do modelo DDD. Não referencia ASP.NET Core, Entity Framework Core, bibliotecas de autenticação ou clientes HTTP. Construtores e setters das entidades são privados; mudanças relevantes passam por fábricas e métodos de domínio.
 
-### 1. Camada de Domínio (`/Domain`)
-Contém os elementos centrais do domínio de negócio, sem dependências externas a frameworks ou bibliotecas de acesso a dados.
-* **/Entities**: As entidades mapeadas para as tabelas do banco de dados:
-  * `Movie.cs`: Entidade que representa um filme, guardando metadados (título, diretor, ano, etc.) e o JSON com as plataformas de streaming mapeadas.
-  * `Genre.cs`: Gênero cinematográfico (Ação, Comédia, etc.). Tem relação de muitos para muitos com filmes.
-  * `User.cs`: Usuário cadastrado no sistema (guarda nome, email, senha hash e o refresh token atual).
-  * `Favorite.cs`: Relação que marca se um usuário favoritou um determinado filme.
-  * `Review.cs`: Crítica/avaliação escrita por um usuário contendo nota de 1 a 10 e texto.
-* **/Interfaces**: Contratos para as implementações das regras de repositório e segurança:
-  * `IMovieRepository.cs`, `IGenreRepository.cs`, `IUserRepository.cs`, `IFavoriteRepository.cs`: Definição de assinaturas de acesso ao banco.
-  * `IPasswordHasher.cs`, `ITokenService.cs`: Interfaces de criptografia de senhas e geração de tokens JWT.
+### Entidades e limites de agregado
 
-### 2. Camada de Aplicação (`/Application`)
-Implementa os casos de uso, lógica de negócio e regras de validação.
-* **/DTOs**: Objetos de transferência de dados usados nas requisições e respostas da API:
-  * `AuthDtos.cs`, `GenreDtos.cs`, `MovieDtos.cs`, `ReviewDtos.cs`, `UserProfileDtos.cs`: Estruturas com os campos aceitos de entrada e enviados de saída.
-  * `Common/PagedResult.cs`: Container de paginação que embrulha listagens (total de itens, páginas, etc.).
-* **/Interfaces**: Contratos para a camada de serviços da aplicação:
-  * `IMovieService.cs`, `IGenreService.cs`, `IAuthService.cs`, `IFavoriteService.cs`, `IMovieCatalogSyncService.cs`.
-* **/Services**: Implementações concretas das regras de negócio:
-  * `MovieService.cs`: CRUD e listagens paginadas de filmes.
-  * `GenreService.cs`: Cadastro e listagem de gêneros.
-  * `AuthService.cs`: Fluxos de Login, Cadastro, Refresh Token e Alteração de Senha.
-  * `FavoriteService.cs`: Gerenciamento de filmes favoritos por usuário.
-  * `MovieCatalogSyncService.cs`: Serviço que sincroniza e importa filmes automaticamente a partir do TMDb (The Movie Database).
-* **/Validators**: Validações estritas de dados de entrada usando **FluentValidation**:
-  * `GenreValidator.cs`, `MovieValidator.cs`, `ReviewValidator.cs`, `UserProfileValidator.cs`, `ChangePasswordValidator.cs`, `RefreshTokenValidator.cs`.
-* **/Exceptions**: Exceções customizadas mapeadas para códigos HTTP (ex: `NotFoundException` -> 404, `BadRequestException` -> 400).
+- `Movie` é a raiz do agregado de catálogo. Cria filmes manuais ou importados, troca metadados, gêneros e catálogo de streaming e controla todo o ciclo de vida de `Review`. Ao adicionar, editar ou remover uma avaliação, recalcula `AverageRating` e `ReviewsCount` no mesmo agregado.
+- `Review` é criada e alterada internamente por `Movie`. Ela protege autoria, nota e comentário; não possui fluxo de escrita independente.
+- `User` concentra cadastro, alteração de perfil e senha, início, validação e revogação da sessão. O token de renovação bruto nunca integra o estado do agregado: é armazenado somente o digest.
+- `Genre` protege criação e renomeação do gênero.
+- `Favorite` representa a associação entre usuário e filme e exige identificadores válidos. A aplicação verifica existência e duplicidade, e o banco usa a chave composta `(UserId, MovieId)`.
 
-### 3. Camada de Infraestrutura (`/Infrastructure`)
-Gerencia o acesso a recursos externos (Banco de dados e APIs externas).
-* **/Data**: Configuração do Entity Framework Core:
-  * `CineCatalogDbContext.cs`: Contexto de acesso ao banco contendo os `DbSet` de todas as tabelas.
-  * **Configurations**: Configurações de mapeamento entidade-relacionamento (chaves, índices e relacionamentos muitos-para-muitos).
-  * **Seed/DbInitializer.cs**: Aplica migrações pendentes automaticamente ao iniciar o projeto e realiza a limpeza inicial das tabelas se o arquivo `db_cleaned.flag` não existir.
-* **/Repositories**: Implementações concretas de acesso ao banco (SQL Server LocalDB / Entity Framework Core) baseadas nos contratos do domínio.
-* **/ExternalServices**: Clientes de comunicação externa:
-  * **/Tmdb**: Integração com a API do TMDb (`TmdbClient.cs`) para buscar detalhes de filmes em alta, trailer no YouTube e classificação indicativa.
-  * **/Security**: Implementações de `PasswordHasher` (usando BCrypt) e `TokenService` (emissão de tokens JWT e Refresh Tokens de segurança).
+### Value objects
 
-### 4. Camada de Interface / Controllers (`/Controllers`)
-Os pontos de entrada RESTful expostos via HTTP que direcionam para os serviços de aplicação correspondentes.
-* `AuthController.cs`: Roteia login, registro, renovação de tokens (refresh) e troca de senha.
-* `MoviesController.cs`: Roteia buscas, criação manual de filmes e críticas/reviews associados.
-* `GenresController.cs`: Roteia a manipulação de categorias e gêneros cinematográficos.
-* `FavoritesController.cs`: Roteia a inclusão e remoção de filmes favoritos do usuário autenticado.
-* `UserProfileController.cs`: Roteia a atualização cadastral do perfil do usuário ativo.
+- `EmailAddress`: normaliza o e-mail para minúsculas e valida seu formato.
+- `ReviewScore`: representa exclusivamente notas inteiras de **1 a 5**.
+- `MovieMetadata`: normaliza e valida metadados manuais e externos, incluindo limites, ano, duração e URLs HTTP/HTTPS.
+- `StreamingCatalog` e `StreamingOffer`: normalizam, agrupam e ordenam ofertas de streaming sem expor JSON ou detalhes do provedor ao domínio.
 
-### 5. Middlewares (`/Middlewares`)
-* `ExceptionHandlingMiddleware.cs`: Intercepta erros não tratados lançados na API e retorna um padrão padronizado em JSON com o respectivo código de status HTTP correto (evita expor erros internos do servidor).
+### Exceções de domínio
 
-### 6. Configurações Globais e Inicialização
-* `Program.cs`: Configuração e montagem do container de injeção de dependências, ativação do Swagger, tratamento de CORS, autenticação JWT, e execução da limpeza/semeadura do banco na inicialização.
-* `appsettings.json` / `appsettings.Development.json`: Configurações de conexão de banco (`CineCatalogDb`), credenciais do JWT e caminhos de Logs. As chaves sensíveis do TMDb foram removidas deste arquivo e são salvas usando o **User Secrets** (`secrets.json`) da máquina para evitar exposição no controle de versão.
-* `/Properties/launchSettings.json`: Perfis de execução local com a porta de escuta da API REST (`http://localhost:5298`).
+`DomainException` é a base de erros de regra de negócio. As especializações representam validação, avaliação duplicada, avaliação inexistente, violação de autoria e usuário inativo. O adaptador HTTP converte esses erros em respostas adequadas.
+
+## `src/CineCatalog.Application`
+
+Orquestra os casos de uso. A camada conhece o domínio, mas não conhece EF Core, SQL Server, TMDb, BCrypt, JWT nem o projeto Web API.
+
+### Portas de entrada (`Interfaces`)
+
+São os contratos chamados pelos controllers:
+
+- `IAuthService`
+- `IMovieService`
+- `IGenreService`
+- `IFavoriteService`
+- `IMovieCatalogSyncService`
+
+As implementações ficam em `Services` e coordenam agregados, portas de saída e transações:
+
+- `AuthService`: cadastro, login, rotação de sessão, logout, perfil, senha e exclusão de conta.
+- `MovieService`: catálogo paginado, criação e edição de filmes e comandos de avaliação executados por meio do agregado `Movie`.
+- `GenreService`: ciclo de vida de gêneros com detecção de duplicidade.
+- `FavoriteService`: inclusão, remoção e consulta de favoritos.
+- `MovieCatalogSyncService`: política local-first, importação sob demanda, filmes em alta e disponibilidade de streaming sem depender diretamente do TMDb.
+
+### Portas de saída (`Ports`)
+
+| Porta | Responsabilidade |
+|---|---|
+| `IMovieRepository`, `IUserRepository`, `IGenreRepository`, `IFavoriteRepository` | Persistir e consultar agregados e entidades |
+| `IReviewRepository` | Consultar avaliações; escritas passam pela raiz `Movie` |
+| `IUnitOfWork` | Confirmar uma unidade de trabalho |
+| `IExternalMovieCatalog` | Consultar qualquer catálogo externo por modelos neutros de provedor |
+| `IPasswordHasher` | Criar e verificar hashes de senha |
+| `IAccessTokenIssuer` | Emitir tokens de acesso |
+| `IRefreshTokenGenerator` | Gerar tokens opacos de renovação |
+| `ITokenDigest` | Calcular o digest persistido do token de renovação |
+| `IClock` | Fornecer o horário UTC sem acoplar casos de uso ao relógio do sistema |
+
+`IExternalMovieCatalog` funciona como camada anticorrupção: a aplicação recebe `ExternalMovieReference`, `ExternalMovieDetails` e modelos neutros de streaming, sem DTOs ou nomes específicos do TMDb.
+
+### Outros componentes
+
+- `DTOs`: contratos HTTP de autenticação, filmes, gêneros, avaliações, streaming e paginação.
+- `Validators`: validação de borda com FluentValidation. As invariantes essenciais também existem no domínio.
+- `Mappings/EntityMapper.cs`: tradução explícita entre entidades e DTOs de resposta.
+- `Models/ApplicationOptions.cs`: políticas de sessão e sincronização do catálogo.
+- `Exceptions`: erros de aplicação, como recurso não encontrado, conflito, acesso proibido e indisponibilidade do catálogo externo.
+- `DependencyInjection.cs`: registra casos de uso e validadores, sem registrar adaptadores externos.
+
+## `src/CineCatalog.Infrastructure`
+
+Contém os adaptadores secundários que implementam as portas de saída da aplicação.
+
+### Persistência (`Data` e `Repositories`)
+
+- `CineCatalogDbContext` implementa `IUnitOfWork` e expõe os conjuntos do EF Core.
+- `Data/Configurations` contém mapeamentos, índices, conversões e relacionamentos. Entre as garantias persistidas estão e-mail único, catálogo externo único, uma avaliação por usuário/filme e favorito com chave composta.
+- `Data/Converters/StreamingCatalogJsonCodec.cs` converte `StreamingCatalog` para a coluna JSON legada sem levar essa preocupação ao domínio.
+- `Repositories` implementa as portas definidas em `Application/Ports` usando EF Core e SQL Server.
+- `Migrations` pertence à infraestrutura, junto do modelo de persistência.
+
+`Data/Seed/DbInitializer.cs` executa `MigrateAsync()` e cria os gêneros iniciais somente quando a tabela ainda não contém gêneros. A rotina é idempotente e **não apaga, recria nem limpa dados existentes**.
+
+### Segurança (`Security`)
+
+- `PasswordHasher`: adaptador BCrypt de `IPasswordHasher`.
+- `TokenService`: implementa emissão de JWT e geração criptográfica do refresh token.
+- `JwtTokenOptions`: snapshot imutável compartilhado pela emissão e pela validação do JWT.
+- `TokenDigest`: persiste somente o hash SHA-256 do refresh token.
+- `AuthClaimNames` e `AuthCookieNames`: nomes compartilhados pelo adaptador JWT.
+
+A autenticação aceita JWT pelo header `Authorization: Bearer` ou pelo cookie seguro de acesso. Durante a validação, o hash de sessão incluído no token também é conferido contra a sessão ativa do usuário.
+
+### Catálogo externo (`ExternalServices/Tmdb`)
+
+- `TmdbClient` é o adaptador de `IExternalMovieCatalog` e a camada anticorrupção do TMDb.
+- `TmdbDtos.cs` e `TmdbWatchProviderDtos.cs` são contratos privados do provedor e não atravessam a porta.
+- `TmdbSettings` contém URL, credencial do **serviço externo**, URL de imagens e região.
+- `TmdbHttpClientBuilderExtensions` e `TmdbResilienceSettings` configuram fallback, circuit breaker e timeout com Polly.
+
+O cliente limita respostas JSON a 2 MB, limita profundidade de desserialização e traduz `snake_case` e dados específicos do TMDb para modelos neutros.
+
+### Composição da infraestrutura
+
+`DependencyInjection.cs` associa cada porta ao adaptador correspondente, configura o `DbContext`, o cliente HTTP resiliente e autenticação/autorização JWT. `SystemClock` implementa `IClock`.
+
+## `CineCatalog API`
+
+É o adaptador primário HTTP e o composition root da aplicação.
+
+### Controllers
+
+- `AuthController`: cadastro, sessão por cookies seguros, refresh, logout, perfil, senha e exclusão da conta.
+- `MoviesController`: consultas, sincronização externa, CRUD, streaming e avaliações.
+- `GenresController`: CRUD de gêneros.
+- `FavoritesController`: favoritos do usuário autenticado.
+
+Os controllers validam a entrada, extraem o usuário autenticado e delegam aos casos de uso. Regras como faixa da nota, autoria da avaliação, recálculo da média e validade da sessão permanecem no núcleo.
+
+### Pipeline e inicialização
+
+- `Program.cs` registra Application e Infrastructure, CORS, limitador das rotas de autenticação, Swagger, autenticação e autorização.
+- `Middlewares/GlobalExceptionMiddleware.cs` converte exceções de domínio e aplicação em `ProblemDetails` sem expor stack trace na resposta.
+- `Extensions/SwaggerConfiguration.cs` configura a documentação OpenAPI e o esquema JWT Bearer.
+- `appsettings*.json` contém configuração não secreta; segredos devem vir de User Secrets ou variáveis de ambiente.
+- `Properties/launchSettings.json` define `http://localhost:5298` e `https://localhost:7205` para desenvolvimento.
+
+Antes de aceitar tráfego, exceto no ambiente `Testing`, o host tenta aplicar migrações e executar o seed idempotente. Falhas são registradas; não há rotina de limpeza de banco na inicialização.
+
+## Fluxo hexagonal de exemplo
+
+Ao criar uma avaliação:
+
+```text
+HTTP POST /api/Movies/{id}/reviews
+  -> MoviesController (adaptador de entrada)
+  -> IMovieService / MovieService (porta e caso de uso)
+  -> IMovieRepository (porta de saída)
+  -> Movie.AddReview(...) (regra do agregado)
+  -> IUnitOfWork (porta de saída)
+  -> CineCatalogDbContext (adaptador EF Core)
+```
+
+Trocar SQL Server, BCrypt, o emissor JWT ou TMDb exige um novo adaptador para a mesma porta; os agregados e casos de uso não precisam conhecer a tecnologia substituta.
+
+## Testes
+
+- `Architecture/ArchitectureTests.cs`: direção das dependências.
+- `Domain`: invariantes, atomicidade dos mutadores, value objects e paginação.
+- `Services`: casos de uso e regras exercitadas com portas simuladas.
+- `Persistence/DomainPersistenceTests.cs`: materialização do modelo rico e concorrência com SQLite.
+- `ExternalServices/TmdbClientTests.cs`: tradução do contrato TMDb e resiliência.
+- `Controllers` e `Integration`: cookies, autenticação e integração HTTP.
