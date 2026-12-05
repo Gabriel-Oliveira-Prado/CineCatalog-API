@@ -19,5 +19,6 @@ namespace CineCatalog_API.Application.Interfaces
         Task<ReviewResponse> UpdateReviewAsync(Guid movieId, Guid reviewId, Guid userId, ReviewUpdateRequest request);
         Task DeleteReviewAsync(Guid movieId, Guid reviewId, Guid userId);
         Task<IEnumerable<ReviewResponse>> GetReviewsAsync(Guid movieId);
+        Task<PagedResult<ReviewActivity>> GetReviewActivityAsync(Guid userId, int page);
     }
 }

@@ -58,6 +58,16 @@ namespace CineCatalog_API.Controllers
             return Ok(result);
         }
 
+        [HttpGet("me/reviews")]
+        [Authorize]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(PagedResult<ReviewActivity>))]
+        public async Task<IActionResult> GetMyReviewActivity([FromQuery] int page = 1)
+        {
+            if (TryGetCurrentUserId() is not Guid userId) return Unauthorized();
+            return Ok(await _movieService.GetReviewActivityAsync(userId, page));
+        }
+
         private Guid? TryGetCurrentUserId()
         {
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;

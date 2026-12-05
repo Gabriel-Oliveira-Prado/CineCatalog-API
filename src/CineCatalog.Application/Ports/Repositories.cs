@@ -1,3 +1,5 @@
+using CineCatalog_API.Application.DTOs;
+using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.ValueObjects;
 
@@ -56,6 +58,7 @@ public interface IFavoriteRepository
 /// </summary>
 public interface IReviewRepository
 {
+    Task<PagedResult<ReviewActivity>> GetActivityAsync(Guid userId, int page, int size);
     Task<IReadOnlyList<Review>> GetByUserIdAsync(Guid userId);
     Task<IReadOnlyList<Review>> GetByMovieIdAsync(Guid movieId);
 }

@@ -200,6 +200,14 @@ public sealed class MovieService : IMovieService
         return (await _reviewRepository.GetByMovieIdAsync(movieId)).Select(review => EntityMapper.ToResponse(review));
     }
 
+    public Task<PagedResult<ReviewActivity>> GetReviewActivityAsync(Guid userId, int page)
+    {
+        const int size = 12;
+        if (page < 1 || page > int.MaxValue / size)
+            throw new BadRequestException("Página de atividade inválida.");
+        return _reviewRepository.GetActivityAsync(userId, page, size);
+    }
+
     private async Task<Movie> GetRequiredMovieWithDetailsAsync(Guid id)
     {
         return await _movieRepository.GetByIdWithDetailsAsync(id)

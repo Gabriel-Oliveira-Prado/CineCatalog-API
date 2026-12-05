@@ -10,6 +10,8 @@ public sealed class ReviewConfiguration : IEntityTypeConfiguration<Review>
     public void Configure(EntityTypeBuilder<Review> builder)
     {
         builder.HasKey(review => review.Id);
+        // The Movie aggregate assigns the id before EF discovers the new review.
+        builder.Property(review => review.Id).ValueGeneratedNever();
         builder.Property(review => review.Comment).HasMaxLength(2000);
         builder.Property(review => review.Rating)
             .HasConversion(score => score.Value, value => ReviewScore.From(value))

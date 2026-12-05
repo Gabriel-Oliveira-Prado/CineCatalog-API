@@ -144,7 +144,6 @@ namespace CineCatalog_API.Migrations
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.Review", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Comment")

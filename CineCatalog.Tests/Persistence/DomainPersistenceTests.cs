@@ -2,6 +2,7 @@ using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.ValueObjects;
 using CineCatalog_API.Infrastructure.Data;
+using CineCatalog_API.Infrastructure.Repositories;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +68,11 @@ public sealed class DomainPersistenceTests
             "https://videos.example.com/trailer",
             2026);
         var movie = Movie.CreateManual(movieId, metadata, new[] { genre }, streamingCatalog, now);
+        context.AddRange(user, movie);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        movie = await context.Movies.Include(item => item.Reviews).SingleAsync(item => item.Id == movieId);
         movie.AddReview(
             reviewId,
             userId,
@@ -74,7 +80,6 @@ public sealed class DomainPersistenceTests
             "Persisted review",
             now.AddMinutes(1));
 
-        context.AddRange(user, movie);
         await context.SaveChangesAsync();
         context.ChangeTracker.Clear();
 
@@ -99,6 +104,11 @@ public sealed class DomainPersistenceTests
         reloadedReview.Comment.Should().Be("Persisted review");
         reloadedMovie.AverageRating.Should().Be(4);
         reloadedMovie.ReviewsCount.Should().Be(1);
+        var repository = new ReviewRepository(context);
+        var activity = await repository.GetActivityAsync(userId, 1, 12);
+        activity.Items.Should().ContainSingle(item => item.MovieId == movieId
+            && item.MovieTitle == reloadedMovie.Title && item.Rating == 4 && item.Comment == "Persisted review");
+        (await repository.GetActivityAsync(Guid.NewGuid(), 1, 12)).Items.Should().BeEmpty();
 
         reloadedReview.User.Should().NotBeSameAs(user);
         reloadedReview.User.Id.Should().Be(userId);

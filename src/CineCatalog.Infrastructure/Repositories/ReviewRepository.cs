@@ -1,3 +1,5 @@
+using CineCatalog_API.Application.DTOs;
+using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
@@ -20,6 +22,19 @@ public sealed class ReviewRepository : IReviewRepository
             .AsNoTracking()
             .Where(review => review.UserId == userId)
             .ToListAsync();
+    }
+
+    public async Task<PagedResult<ReviewActivity>> GetActivityAsync(Guid userId, int page, int size)
+    {
+        var owned = _context.Reviews.AsNoTracking().Where(review => review.UserId == userId);
+        var count = await owned.CountAsync();
+        var items = await owned.OrderByDescending(review => review.UpdatedAt ?? review.CreatedAt)
+            .ThenBy(review => review.Id)
+            .Skip((page - 1) * size).Take(size)
+            .Select(review => new ReviewActivity(review.MovieId, review.Movie.Title, review.Rating.Value,
+                review.Comment, review.UpdatedAt ?? review.CreatedAt))
+            .ToListAsync();
+        return new PagedResult<ReviewActivity>(items, count, page, size);
     }
 
     public async Task<IReadOnlyList<Review>> GetByMovieIdAsync(Guid movieId)

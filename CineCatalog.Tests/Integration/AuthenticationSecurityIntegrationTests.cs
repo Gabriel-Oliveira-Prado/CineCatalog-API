@@ -200,6 +200,7 @@ public class AuthenticationSecurityIntegrationTests
 
     [Theory]
     [InlineData("GET", "/api/auth/me")]
+    [InlineData("GET", "/api/movies/me/reviews")]
     [InlineData("PUT", "/api/auth/me")]
     [InlineData("PUT", "/api/auth/change-password")]
     [InlineData("DELETE", "/api/auth/me")]

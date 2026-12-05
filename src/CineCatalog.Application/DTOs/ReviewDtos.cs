@@ -2,6 +2,8 @@ using System;
 
 namespace CineCatalog_API.Application.DTOs
 {
+    public sealed record ReviewActivity(Guid MovieId, string MovieTitle, int Rating, string Comment, DateTime ActivityAt);
+
     public class ReviewCreateRequest
     {
         public int Rating { get; set; } // 1 to 5
