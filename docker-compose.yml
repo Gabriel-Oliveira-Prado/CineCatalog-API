@@ -1,7 +1,6 @@
 services:
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: cinecatalog-db
     environment:
       - ACCEPT_EULA=Y
       - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:?Configure MSSQL_SA_PASSWORD in .env}
@@ -16,7 +15,6 @@ services:
 
   api:
     image: cinecatalog-api
-    container_name: cinecatalog-api
     build:
       context: .
       dockerfile: CineCatalog API/Dockerfile
@@ -34,6 +32,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  web:
+    profiles: ["web"]
+    build:
+      context: ../CineCatalog.Web/cinecatalog.web
+      args:
+        VITE_PRIVACY_EMAIL: ${VITE_PRIVACY_EMAIL:-}
+    ports:
+      - "127.0.0.1:8088:8080"
+    depends_on:
+      - api
 
 volumes:
   mssql-data:

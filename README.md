@@ -1,6 +1,6 @@
 <div align="center">
 
-![CineCatalog API](docs/banner.svg)
+![Fluxo do CineCatalog: interface, API, catálogo SQL e TMDb](docs/catalog-flow.svg)
 
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![EF Core](https://img.shields.io/badge/EF%20Core-8.0-512BD4)](https://learn.microsoft.com/ef/core/)
@@ -182,7 +182,7 @@ Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swa
 | `GET` | `/` | Público | Lista paginada com busca, filtros e ordenação |
 | `GET` | `/trending` | Público | Obtém e importa filmes em alta do catálogo externo |
 | `GET` | `/{id}` | Público | Retorna detalhes e avaliações do filme |
-| `GET` | `/{id}/streaming-platforms` | Público | Retorna opções de streaming para o filme |
+| `GET` | `/{id}/streaming-platforms` | Público | Ofertas por região, com modalidade, link e fonte. Se a consulta externa falhar, usa as ofertas salvas ou responde 503 quando não houver registros. |
 | `POST` | `/` | JWT | Cria manualmente um filme |
 | `PUT` | `/{id}` | JWT | Atualiza um filme |
 | `DELETE` | `/{id}` | JWT | Remove um filme e retorna `204` |
@@ -313,9 +313,9 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-A API fica em `http://localhost:8080` e o SQL Server em `localhost:1433`. O compose exige e injeta `MSSQL_SA_PASSWORD`, `CINECATALOG_JWT_KEY` e `CINECATALOG_TMDB_API_KEY` a partir do `.env`; esse arquivo não deve ser versionado. No container, a última variável é mapeada para `Tmdb__ApiKey`.
+A API atende em `http://localhost:8080/api/Movies` e o SQL Server fica na rede interna. O Compose aguarda a verificação de saúde do banco antes de iniciar a API em Production.
 
-O ambiente do compose é `Development`, portanto o Swagger fica em `http://localhost:8080/swagger`. O compose não configura certificado TLS; HTTPS deve ser terminado por infraestrutura própria fora desse ambiente local.
+Para incluir a interface, mantenha o checkout de `CineCatalog.Web` ao lado deste repositório e execute `docker compose --profile web up --build`. Abra `http://localhost:8088`. O Nginx serve a SPA e encaminha `/api/` para o backend. Em implantação pública, configure HTTPS antes de habilitar login e informe o canal privado do controlador em `VITE_PRIVACY_EMAIL` no build da interface.
 
 ## Testes e CI
 

@@ -40,7 +40,7 @@ namespace CineCatalog_API.Middlewares
             var statusCode = exception switch
             {
                 NotFoundException => StatusCodes.Status404NotFound,
-                ExternalCatalogUnavailableException => StatusCodes.Status404NotFound,
+                ExternalCatalogUnavailableException => StatusCodes.Status503ServiceUnavailable,
                 BadRequestException => StatusCodes.Status400BadRequest,
                 DomainValidationException => StatusCodes.Status400BadRequest,
                 ConflictException => StatusCodes.Status409Conflict,
@@ -62,7 +62,7 @@ namespace CineCatalog_API.Middlewares
                 Title = exception switch
                 {
                     NotFoundException => "Recurso não encontrado",
-                    ExternalCatalogUnavailableException => "Filme não encontrado",
+                    ExternalCatalogUnavailableException => "Catálogo externo indisponível",
                     BadRequestException => "Requisição inválida",
                     DomainValidationException => "Requisição inválida",
                     ConflictException => "Conflito de dados",

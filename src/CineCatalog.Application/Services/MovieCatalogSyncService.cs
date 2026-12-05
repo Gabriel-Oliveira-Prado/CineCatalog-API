@@ -84,7 +84,7 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
 
         if (!movie.ExternalCatalogId.HasValue)
         {
-            return CreateAvailabilityResponse(_policy.DefaultWatchRegion, storedCatalog, movie.Title, link: null);
+            return CreateAvailabilityResponse(_policy.DefaultWatchRegion, storedCatalog, movie.Title, link: null, source: "Catálogo local");
         }
 
         var external = await _externalCatalog.GetStreamingAvailabilityAsync(
@@ -93,7 +93,9 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
 
         if (external is null)
         {
-            return CreateAvailabilityResponse(_policy.DefaultWatchRegion, storedCatalog, movie.Title, link: null);
+            if (storedCatalog.Offers.Count == 0)
+                throw new ExternalCatalogUnavailableException("Não foi possível verificar as plataformas agora.");
+            return CreateAvailabilityResponse(_policy.DefaultWatchRegion, storedCatalog, movie.Title, link: null, source: "Último registro do catálogo");
         }
 
         var externalCatalog = StreamingCatalog.Create(external.Offers.Select(offer => StreamingOffer.Create(
@@ -113,7 +115,8 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
             await _unitOfWork.SaveChangesAsync();
         }
 
-        return CreateAvailabilityResponse(external.Region, catalog, movie.Title, external.Link);
+        return CreateAvailabilityResponse(external.Region, catalog, movie.Title, external.Link,
+            ReferenceEquals(catalog, storedCatalog) ? "Último registro do catálogo" : "JustWatch via TMDB");
     }
 
     private async Task<List<Movie>> ImportMoviesAsync(IReadOnlyList<ExternalMovieReference> references)
@@ -259,7 +262,8 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
         string region,
         StreamingCatalog catalog,
         string movieTitle,
-        string? link)
+        string? link,
+        string source = "JustWatch via TMDB")
     {
         link ??= catalog.Offers.Select(offer => offer.Link).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         if (string.IsNullOrWhiteSpace(link) || link.Contains("justwatch.com", StringComparison.OrdinalIgnoreCase))
@@ -271,7 +275,8 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
         {
             Region = string.IsNullOrWhiteSpace(region) ? "BR" : region.ToUpperInvariant(),
             Link = link,
-            Platforms = StreamingPlatformsJson.ToResponse(catalog)
+            Platforms = StreamingPlatformsJson.ToResponse(catalog),
+            Source = source
         };
     }
 }
