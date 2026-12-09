@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IGenreService, GenreService>();
         services.AddScoped<IFavoriteService, FavoriteService>();
+        services.AddScoped<IWatchlistService, WatchlistService>();
         services.AddScoped<IMovieCatalogSyncService, MovieCatalogSyncService>();
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

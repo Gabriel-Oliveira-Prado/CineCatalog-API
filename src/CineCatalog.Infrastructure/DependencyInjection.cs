@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IFavoriteRepository, FavoriteRepository>();
+        services.AddScoped<IWatchlistRepository, WatchlistRepository>();
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton(jwtOptions);

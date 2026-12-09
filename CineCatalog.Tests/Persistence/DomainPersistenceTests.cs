@@ -13,6 +13,34 @@ namespace CineCatalog.Tests.Persistence;
 public sealed class DomainPersistenceTests
 {
     [Fact]
+    public async Task Watchlist_ShouldBePrivateAndIndependentOfFavorites()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var user = User.Register(Guid.NewGuid(), "Viewer", EmailAddress.Create("viewer@example.org"), "hash", now);
+        var movie = CreateMovie(Guid.NewGuid(), now);
+        db.AddRange(user, movie);
+        await db.SaveChangesAsync();
+        var list = new WatchlistRepository(db);
+        list.Add(WatchlistEntry.Create(user.Id, movie.Id, now));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        (await list.ListAsync(user.Id)).Should().ContainSingle(m => m.Id == movie.Id && m.Genres.Count > 0);
+        (await list.ListAsync(Guid.NewGuid())).Should().BeEmpty();
+        (await db.Favorites.AnyAsync()).Should().BeFalse();
+        db.Favorites.Add(Favorite.Create(user.Id, movie.Id));
+        await db.SaveChangesAsync();
+        list.Remove((await list.FindAsync(user.Id, movie.Id))!);
+        await db.SaveChangesAsync();
+        (await list.ListAsync(user.Id)).Should().BeEmpty();
+        (await db.Favorites.SingleAsync()).MovieId.Should().Be(movie.Id);
+    }
+
+    [Fact]
     public async Task RichDomainModel_ShouldRoundTripThroughRelationalProvider()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

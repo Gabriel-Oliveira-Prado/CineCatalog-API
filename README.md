@@ -11,6 +11,8 @@
 
 **Backend do CineCatalog em ASP.NET Core 8, estruturado com DDD e arquitetura hexagonal.**
 
+A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
+
 A atividade privada está em `GET /api/Movies/me/reviews?page=1`: 12 avaliações por página, da mais recente para a mais antiga. O usuário vem exclusivamente da sessão autenticada. As alterações de avaliações passam pelo agregado Filme, que mantém a nota média e a contagem consistentes.
 
 </div>
