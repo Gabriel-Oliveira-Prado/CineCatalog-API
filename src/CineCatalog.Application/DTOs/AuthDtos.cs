@@ -38,10 +38,12 @@ namespace CineCatalog_API.Application.DTOs
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public bool IsActive { get; set; }
+        public bool ShareFavorites { get; set; }
     }
 
     public class UserUpdateProfileRequest
     {
+        public bool? ShareFavorites { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
         public string? AvatarUrl { get; set; }

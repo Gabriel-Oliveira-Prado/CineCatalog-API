@@ -142,7 +142,7 @@ public sealed class AuthService : IAuthService
             }
         }
 
-        user.UpdateProfile(request.Name, email, request.AvatarUrl, _clock.UtcNow);
+        user.UpdateProfile(request.Name, email, request.AvatarUrl, _clock.UtcNow, request.ShareFavorites);
         await _unitOfWork.SaveChangesAsync();
         return EntityMapper.ToResponse(user);
     }

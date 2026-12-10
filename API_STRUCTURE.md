@@ -2,6 +2,10 @@
 
 Este documento descreve a organização atual do backend. A solução aplica DDD e arquitetura hexagonal: as regras e invariantes ficam no núcleo da API, enquanto HTTP, SQL Server, JWT, BCrypt e TMDb são detalhes conectados por portas e adaptadores.
 
+## Perfis sociais e eventos internos
+
+O controlador `ProfilesController` depende da porta de leitura `ISocialProfiles`. O adaptador SQL `SocialProfiles` projeta apenas os campos públicos e aplica a preferência de favoritos na consulta. Em `Infrastructure/Messaging`, o interceptor e o publicador de outbox implementam a integração Kafka opcional sem dependências do broker no domínio ou na leitura de perfis.
+
 ## Visão geral da solução
 
 ```text

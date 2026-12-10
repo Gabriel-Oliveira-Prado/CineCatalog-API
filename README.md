@@ -13,6 +13,18 @@
 
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
+**Perfis sociais:** `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` permite consultar nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas configurações (`PUT /api/Auth/me`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. Pessoas autenticadas podem procurar nomes por `GET /api/profiles?name=...&page=1` (mínimo de duas letras; 12 resultados por página).
+
+### Kafka opcional, sem chat
+
+O perfil lê o SQL Server, sem esperar um consumidor. Para integrações internas de estatísticas, inicie o ambiente local com `docker compose -f docker-compose.yml -f compose.kafka.yml up --build` após configurar o ambiente normal. O broker só é acessível na rede do Compose. Sem o segundo arquivo não há captura nem publicação de eventos.
+
+Ao gravar alterações de favoritos ou avaliações com a integração ativa, a API grava também uma notificação por filme na tabela `ActivityOutbox`, na mesma transação. Um worker publica no tópico `cinecatalog.movie-activity.v1`, com chave `movieId`, e remove a pendência após confirmação do broker. A mensagem contém somente `eventId`, `movieId` e `occurredAt`: não contém autor, nota nem comentário. Se o broker cair, a fila permanece no banco. A entrega é **pelo menos uma vez**; consumidores devem deduplicar por `eventId` ou recalcular pelo filme, nunca contar cada entrega como uma nova avaliação. Não é um histórico completo nem existe conversa entre pessoas.
+
+Para observar os eventos, execute `docker compose -f docker-compose.yml -f compose.kafka.yml exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic cinecatalog.movie-activity.v1 --from-beginning`. O overlay de nó único sem TLS é para desenvolvimento, não para exposição pública. O teste de entrega ao broker usa `CINECATALOG_TEST_KAFKA` apontando para um broker dedicado.
+
+Referências: [Apache Kafka: eventos e tópicos](https://kafka.apache.org/quickstart/) e [Transactional Outbox](https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-outbox-cosmos).
+
 A atividade privada está em `GET /api/Movies/me/reviews?page=1`: 12 avaliações por página, da mais recente para a mais antiga. O usuário vem exclusivamente da sessão autenticada. As alterações de avaliações passam pelo agregado Filme, que mantém a nota média e a contagem consistentes.
 
 </div>

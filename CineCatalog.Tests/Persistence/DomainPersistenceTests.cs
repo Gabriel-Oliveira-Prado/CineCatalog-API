@@ -13,6 +13,41 @@ namespace CineCatalog.Tests.Persistence;
 public sealed class DomainPersistenceTests
 {
     [Fact]
+    public async Task SocialProfile_ProjectsOnlyPublicData_AndRespectsFavoriteVisibility()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).AddInterceptors(new CineCatalog_API.Infrastructure.Messaging.MovieActivityInterceptor()).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var user = User.Register(Guid.NewGuid(), "Cinéfilo", EmailAddress.Create("private@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Outro", EmailAddress.Create("other@example.org"), "hash", now);
+        var movie = CreateMovie(Guid.NewGuid(), now);
+        db.AddRange(user, other, movie);
+        await db.SaveChangesAsync();
+        db.Add(Favorite.Create(user.Id, movie.Id));
+        movie.AddReview(Guid.NewGuid(), user.Id, ReviewScore.From(4), "Gostei", now);
+        await db.SaveChangesAsync();
+        var profiles = new SocialProfiles(db);
+        var before = await profiles.ReadAsync(user.Id, 1, 1, default);
+        before!.Favorites.Should().BeNull();
+        before.Reviews.Items.Should().ContainSingle(r => r.Comment == "Gostei" && r.Rating == 4);
+        (await profiles.ReadAsync(other.Id, 1, 1, default))!.Reviews.Items.Should().BeEmpty();
+        (await profiles.ReadAsync(Guid.NewGuid(), 1, 1, default)).Should().BeNull();
+        (await profiles.FindAsync("Ciné", 1, default)).Items.Should().ContainSingle(x => x.Id == user.Id);
+        user.UpdateProfile(user.Name, user.Email, null, now, true);
+        await db.SaveChangesAsync();
+        var shared = await profiles.ReadAsync(user.Id, 1, 1, default);
+        shared!.Favorites!.Items.Should().ContainSingle(x => x.Id == movie.Id);
+        System.Text.Json.JsonSerializer.Serialize(shared).Should().NotContain("Email").And.NotContain("Password").And.NotContain("Watchlist");
+        user.UpdateProfile(user.Name, user.Email, null, now, false);
+        await db.SaveChangesAsync();
+        (await profiles.ReadAsync(user.Id, 1, 1, default))!.Favorites.Should().BeNull();
+        (await db.ActivityOutbox.SingleAsync()).MovieId.Should().Be(movie.Id);
+    }
+
+    [Fact]
     public async Task Watchlist_ShouldBePrivateAndIndependentOfFavorites()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

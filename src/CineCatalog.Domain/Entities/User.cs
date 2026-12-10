@@ -26,6 +26,7 @@ public sealed class User
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public bool IsActive { get; private set; }
+    public bool ShareFavorites { get; private set; }
     public string? AvatarUrl { get; private set; }
     public string? SessionTokenHash { get; private set; }
     public DateTime? SessionExpiresAt { get; private set; }
@@ -62,7 +63,7 @@ public sealed class User
         };
     }
 
-    public void UpdateProfile(string name, EmailAddress email, string? avatarUrl, DateTime now)
+    public void UpdateProfile(string name, EmailAddress email, string? avatarUrl, DateTime now, bool? shareFavorites = null)
     {
         EnsureUtc(now);
         var normalizedName = NormalizeName(name, minimumLength: 1);
@@ -72,6 +73,7 @@ public sealed class User
         Name = normalizedName;
         Email = normalizedEmail;
         AvatarUrl = normalizedAvatarUrl;
+        if (shareFavorites.HasValue) ShareFavorites = shareFavorites.Value;
         UpdatedAt = now;
     }
 

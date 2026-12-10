@@ -22,6 +22,29 @@ public class AuthenticationSecurityIntegrationTests
     private const string JwtKey = "Integration-Test-Only-JWT-Key-With-At-Least-32-Bytes";
 
     [Fact]
+    public async Task PublicProfile_IsReadableWithoutLogin_ButAccountAndPeopleSearchAreProtected()
+    {
+        await using var factory = CreateFactory();
+        using var client = CreateClient(factory);
+        var credentials = await RegisterAsync(client);
+        using var login = await LoginAsync(client, credentials.Email, credentials.Password);
+        var cookies = string.Join("; ", GetSetCookies(login).Select(c => c.Split(';')[0]));
+        using var me = await SendWithCookiesAsync(client, HttpMethod.Get, "/api/auth/me", cookies);
+        using var account = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
+        var id = account.RootElement.GetProperty("id").GetGuid();
+        using var profile = await client.GetAsync($"/api/profiles/{id}");
+        profile.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await profile.Content.ReadAsStringAsync();
+        body.Should().NotContain(credentials.Email).And.NotContain("watchlist").And.NotContain("token");
+        using var doc = JsonDocument.Parse(body);
+        doc.RootElement.GetProperty("favorites").ValueKind.Should().Be(JsonValueKind.Null);
+        (await client.GetAsync("/api/profiles?name=Security")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync("/api/auth/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/profiles?name=Security", cookies)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync($"/api/profiles/{Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Login_ShouldCreateHardenedCookies_AndAuthenticateProtectedRoute()
     {
         await using var factory = CreateFactory();

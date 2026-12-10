@@ -25,12 +25,18 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
+        var messaging = configuration.GetValue<bool>("Kafka:Enabled");
+        if (messaging) services.AddHostedService<Messaging.MovieActivityPublisher>();
         services.AddDbContext<CineCatalogDbContext>(options =>
+        {
+            if (messaging) options.AddInterceptors(new Messaging.MovieActivityInterceptor());
             options.UseSqlServer(connectionString, sql =>
-                sql.MigrationsAssembly(typeof(CineCatalogDbContext).Assembly.FullName)));
+                sql.MigrationsAssembly(typeof(CineCatalogDbContext).Assembly.FullName));
+        });
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CineCatalogDbContext>());
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<ISocialProfiles, SocialProfiles>();
         services.AddScoped<IMovieRepository, MovieRepository>();
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();

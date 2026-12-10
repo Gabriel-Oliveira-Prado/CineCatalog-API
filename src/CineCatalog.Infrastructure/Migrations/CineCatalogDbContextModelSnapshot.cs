@@ -218,6 +218,9 @@ namespace CineCatalog_API.Migrations
                         .HasColumnType("nvarchar(64)")
                         .HasColumnName("RefreshToken");
 
+                    b.Property<bool>("ShareFavorites")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -250,6 +253,25 @@ namespace CineCatalog_API.Migrations
                     b.HasIndex("MovieId");
 
                     b.ToTable("WatchlistEntries", (string)null);
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Messaging.MovieActivityOutbox", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt", "Id");
+
+                    b.ToTable("ActivityOutbox");
                 });
 
             modelBuilder.Entity("MovieGenre", b =>

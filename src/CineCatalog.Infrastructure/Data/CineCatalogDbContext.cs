@@ -17,6 +17,7 @@ namespace CineCatalog_API.Infrastructure.Data
         public DbSet<Genre> Genres => Set<Genre>();
         public DbSet<Review> Reviews => Set<Review>();
         public DbSet<Favorite> Favorites => Set<Favorite>();
+        public DbSet<Messaging.MovieActivityOutbox> ActivityOutbox => Set<Messaging.MovieActivityOutbox>();
 
         public override int SaveChanges()
         {

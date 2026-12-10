@@ -13,6 +13,7 @@ public static class EntityMapper
             Name = user.Name,
             Email = user.Email.Value,
             AvatarUrl = user.AvatarUrl,
+            ShareFavorites = user.ShareFavorites,
             CreatedAt = user.CreatedAt,
             UpdatedAt = user.UpdatedAt,
             IsActive = user.IsActive
