@@ -10,12 +10,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
 {
     private const int Size = 12;
 
-    public Task<PagedResult<ProfileIdentity>> FindAsync(string name, int page, CancellationToken ct) =>
-        Page(db.Users.AsNoTracking().Where(u => u.IsActive && u.Name.Contains(name))
-            .OrderBy(u => u.Name).ThenBy(u => u.Id)
-            .Select(u => new ProfileIdentity(u.Id, u.Name, u.AvatarUrl)), page, ct);
-
-    public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct)
+    public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
             .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl), u.ShareFavorites })
@@ -25,9 +20,15 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .Where(f => f.UserId == id && f.User.IsActive && f.User.ShareFavorites)
             .OrderBy(f => f.Movie.Title).ThenBy(f => f.MovieId)
             .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear)), favoritesPage, ct) : null;
-        var reviews = await Page(db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive)
+        var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
+        if (stars is int value)
+        {
+            var score = Domain.ValueObjects.ReviewScore.From(value);
+            rows = rows.Where(r => r.Rating == score);
+        }
+        var reviews = await Page(rows
             .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new ReviewActivity(r.MovieId, r.Movie.Title, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt)), reviewsPage, ct);
+            .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt)), reviewsPage, ct);
         return new SocialProfile(person.Identity, favorites, reviews);
     }
 

@@ -28,6 +28,7 @@ public interface IMovieRepository
 
 public interface IUserRepository
 {
+    Task<bool> IsNameTakenAsync(string name, Guid? exceptId);
     Task<User?> GetByIdAsync(Guid id);
     Task<User?> GetByEmailAsync(EmailAddress email);
     Task<User?> GetBySessionTokenHashAsync(string tokenHash);

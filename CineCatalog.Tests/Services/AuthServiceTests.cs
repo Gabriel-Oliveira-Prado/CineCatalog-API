@@ -44,6 +44,17 @@ public sealed class AuthServiceTests
     }
 
     [Fact]
+    public async Task UpdateProfile_ShouldRejectAnotherUsersName()
+    {
+        var user = CreateUser();
+        _userRepository.Setup(x=>x.GetByIdAsync(user.Id)).ReturnsAsync(user);
+        _userRepository.Setup(x=>x.IsNameTakenAsync("Já usado",user.Id)).ReturnsAsync(true);
+        var change = () => _service.UpdateProfileAsync(user.Id,new UserUpdateProfileRequest {Name="Já usado",Email=user.Email.Value});
+        await change.Should().ThrowAsync<ConflictException>();
+        _unitOfWork.Verify(x=>x.SaveChangesAsync(It.IsAny<CancellationToken>()),Times.Never);
+    }
+
+    [Fact]
     public async Task RefreshTokenAsync_ShouldRotateTokenAndPersistOnlyHash()
     {
         const string oldRefreshToken = "old-refresh-token";

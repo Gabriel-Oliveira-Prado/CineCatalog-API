@@ -13,7 +13,7 @@
 
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
-**Perfis sociais:** `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` permite consultar nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas configurações (`PUT /api/Auth/me`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. Pessoas autenticadas podem procurar nomes por `GET /api/profiles?name=...&page=1` (mínimo de duas letras; 12 resultados por página).
+**Perfis sociais:** `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` permite consultar nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas configurações (`PUT /api/Auth/me`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
 
 ### Kafka opcional, sem chat
 
@@ -25,7 +25,7 @@ Para observar os eventos, execute `docker compose -f docker-compose.yml -f compo
 
 Referências: [Apache Kafka: eventos e tópicos](https://kafka.apache.org/quickstart/) e [Transactional Outbox](https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-outbox-cosmos).
 
-A atividade privada está em `GET /api/Movies/me/reviews?page=1`: 12 avaliações por página, da mais recente para a mais antiga. O usuário vem exclusivamente da sessão autenticada. As alterações de avaliações passam pelo agregado Filme, que mantém a nota média e a contagem consistentes.
+O histórico privado está em `GET /api/me/activity?page=1` (20 registros); `POST /api/me/activity/opened/{movieId}` registra a abertura de um filme. Alterações em favoritos, Quero assistir e avaliações entram na mesma transação que a ação; as visitas não dependem de Kafka. A migração recupera datas reais das avaliações e da lista para assistir; não inventa visitas ou datas para favoritos antigos. Os eventos são excluídos com a conta. O índice único de nome normalizado complementa o de e-mail. Se houver nomes conflitantes, a migração é interrompida sem renomear contas automaticamente.
 
 </div>
 

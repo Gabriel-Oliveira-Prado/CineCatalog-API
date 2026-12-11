@@ -10,14 +10,10 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
 {
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<IActionResult> Get(Guid id, [FromQuery, Range(1, 1000000)] int favoritesPage = 1,
-        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, CancellationToken ct = default)
+        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
     {
-        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct);
+        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars);
         return result is null ? NotFound() : Ok(result);
     }
 
-    [HttpGet, Authorize]
-    public async Task<IActionResult> Search([FromQuery, Required, StringLength(60)] string name,
-        [FromQuery, Range(1, 1000000)] int page = 1, CancellationToken ct = default) =>
-        name.Trim().Length < 2 ? BadRequest("Informe pelo menos duas letras.") : Ok(await profiles.FindAsync(name.Trim(), page, ct));
 }

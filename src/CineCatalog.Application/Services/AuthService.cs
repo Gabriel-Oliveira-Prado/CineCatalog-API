@@ -59,6 +59,8 @@ public sealed class AuthService : IAuthService
             throw new ConflictException("E-mail já cadastrado no sistema.");
         }
 
+        if (await _userRepository.IsNameTakenAsync(request.Name, null))
+            throw new ConflictException("Este nome de usuário já está em uso.");
         var user = User.Register(
             Guid.NewGuid(),
             request.Name,
@@ -142,6 +144,8 @@ public sealed class AuthService : IAuthService
             }
         }
 
+        if (await _userRepository.IsNameTakenAsync(request.Name, userId))
+            throw new ConflictException("Este nome de usuário já está em uso.");
         user.UpdateProfile(request.Name, email, request.AvatarUrl, _clock.UtcNow, request.ShareFavorites);
         await _unitOfWork.SaveChangesAsync();
         return EntityMapper.ToResponse(user);

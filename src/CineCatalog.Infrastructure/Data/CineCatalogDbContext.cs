@@ -28,6 +28,7 @@ namespace CineCatalog_API.Infrastructure.Data
         {
             try
             {
+                Repositories.AccountActivity.Capture(this);
                 return base.SaveChanges(acceptAllChangesOnSuccess);
             }
             catch (DbUpdateConcurrencyException exception)
@@ -51,6 +52,7 @@ namespace CineCatalog_API.Infrastructure.Data
         {
             try
             {
+                Repositories.AccountActivity.Capture(this);
                 return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
             }
             catch (DbUpdateConcurrencyException exception)

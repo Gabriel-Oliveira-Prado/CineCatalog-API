@@ -21,6 +21,7 @@ public sealed class User
 
     public Guid Id { get; private set; }
     public string Name { get; private set; } = string.Empty;
+    public string NameKey { get; private set; } = string.Empty;
     public EmailAddress Email { get; private set; } = null!;
     public string PasswordHash { get; private set; } = string.Empty;
     public DateTime CreatedAt { get; private set; }
@@ -55,6 +56,7 @@ public sealed class User
         {
             Id = id,
             Name = normalizedName,
+            NameKey = normalizedName.ToUpperInvariant(),
             Email = normalizedEmail,
             PasswordHash = passwordHash,
             CreatedAt = now,
@@ -71,6 +73,7 @@ public sealed class User
         var normalizedAvatarUrl = NormalizeOptionalHttpUrl(avatarUrl, 500, "avatar");
 
         Name = normalizedName;
+        NameKey = normalizedName.ToUpperInvariant();
         Email = normalizedEmail;
         AvatarUrl = normalizedAvatarUrl;
         if (shareFavorites.HasValue) ShareFavorites = shareFavorites.Value;

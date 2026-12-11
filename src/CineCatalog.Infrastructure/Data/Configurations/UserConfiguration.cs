@@ -11,6 +11,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
     {
         builder.HasKey(user => user.Id);
         builder.Property(user => user.Name).IsRequired().HasMaxLength(60);
+        builder.Property(user => user.NameKey).IsRequired().HasMaxLength(120);
+        builder.HasIndex(user => user.NameKey).IsUnique();
         builder.Property(user => user.Email)
             .HasConversion(email => email.Value, value => EmailAddress.Create(value))
             .IsRequired()

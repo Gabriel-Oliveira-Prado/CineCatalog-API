@@ -17,6 +17,12 @@ public sealed class UserRepository : IUserRepository
 
     public async Task<User?> GetByIdAsync(Guid id) => await _context.Users.FindAsync(id);
 
+    public Task<bool> IsNameTakenAsync(string name, Guid? exceptId)
+    {
+        var key = name.Trim().ToUpperInvariant();
+        return _context.Users.AnyAsync(u => u.NameKey == key && (!exceptId.HasValue || u.Id != exceptId));
+    }
+
     public async Task<User?> GetByEmailAsync(EmailAddress email)
     {
         return await _context.Users.FirstOrDefaultAsync(user => user.Email == email);

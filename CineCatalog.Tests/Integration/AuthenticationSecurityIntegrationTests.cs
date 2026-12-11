@@ -38,9 +38,9 @@ public class AuthenticationSecurityIntegrationTests
         body.Should().NotContain(credentials.Email).And.NotContain("watchlist").And.NotContain("token");
         using var doc = JsonDocument.Parse(body);
         doc.RootElement.GetProperty("favorites").ValueKind.Should().Be(JsonValueKind.Null);
-        (await client.GetAsync("/api/profiles?name=Security")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync("/api/me/activity")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await client.GetAsync("/api/auth/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/profiles?name=Security", cookies)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/me/activity", cookies)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync($"/api/profiles/{Guid.NewGuid()}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 

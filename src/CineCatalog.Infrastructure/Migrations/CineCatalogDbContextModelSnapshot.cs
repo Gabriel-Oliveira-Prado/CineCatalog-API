@@ -205,6 +205,11 @@ namespace CineCatalog_API.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
 
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -227,6 +232,9 @@ namespace CineCatalog_API.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("NameKey")
                         .IsUnique();
 
                     b.HasIndex("SessionTokenHash")
@@ -272,6 +280,35 @@ namespace CineCatalog_API.Migrations
                     b.HasIndex("CreatedAt", "Id");
 
                     b.ToTable("ActivityOutbox");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ActivityEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ActivityAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovieId");
+
+                    b.HasIndex("UserId", "ActivityAt", "Id");
+
+                    b.ToTable("AccountActivity", (string)null);
                 });
 
             modelBuilder.Entity("MovieGenre", b =>
@@ -328,6 +365,23 @@ namespace CineCatalog_API.Migrations
                 });
 
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.WatchlistEntry", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
+                        .WithMany()
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Movie");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ActivityEntry", b =>
                 {
                     b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
                         .WithMany()
