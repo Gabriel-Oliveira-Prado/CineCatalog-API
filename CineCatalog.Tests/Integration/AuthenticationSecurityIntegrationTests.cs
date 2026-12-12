@@ -106,6 +106,10 @@ public class AuthenticationSecurityIntegrationTests
         using var me = await SendWithCookiesAsync(client, HttpMethod.Get, "/api/auth/me", cookies);
         using var account = JsonDocument.Parse(await me.Content.ReadAsStringAsync());
         var id = account.RootElement.GetProperty("id").GetGuid();
+        (await client.GetAsync("/api/profiles/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var mine = await SendWithCookiesAsync(client, HttpMethod.Get, $"/api/profiles/me?id={Guid.NewGuid()}&stars=4", cookies);
+        mine.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mine.Content.ReadFromJsonAsync<SocialProfile>())!.Person.Id.Should().Be(id);
         using var profile = await client.GetAsync($"/api/profiles/{id}");
         profile.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await profile.Content.ReadAsStringAsync();

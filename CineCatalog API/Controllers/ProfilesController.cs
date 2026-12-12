@@ -48,6 +48,16 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
         return png is null ? NotFound() : File(png,"image/png");
     }
 
+    // "Meu perfil" sempre resolve a identidade da sessão, mesmo após trocar de conta em outra aba.
+    [HttpGet("me"), Authorize, RequiresScreen("profile")]
+    public async Task<IActionResult> Mine([FromQuery, Range(1, 1000000)] int favoritesPage = 1,
+        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
+        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars);
+        return result is null ? Unauthorized() : Ok(result);
+    }
+
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<IActionResult> Get(Guid id, [FromQuery, Range(1, 1000000)] int favoritesPage = 1,
         [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
