@@ -8,22 +8,22 @@ namespace CineCatalog_API.Application.Services;
 internal static class AvatarPng
 {
     private const int Size = 192;
-    public static byte[] Encode(byte[] rgb)
+    public static byte[] Encode(byte[] rgb, int width=Size, int height=Size)
     {
-        const int stride = Size * 3;
-        if (rgb.Length != Size * stride) throw new BadRequestException("Foto inválida: esperado um recorte RGB de 192 × 192.");
+        int stride = width * 3;
+        if (rgb.Length != height * stride) throw new BadRequestException($"Imagem inválida: esperado um recorte RGB de {width} × {height}.");
         using var png = new MemoryStream();
         png.Write(new byte[] {137,80,78,71,13,10,26,10});
         Span<byte> header = stackalloc byte[13];
         header.Clear();
-        BinaryPrimitives.WriteInt32BigEndian(header,Size);
-        BinaryPrimitives.WriteInt32BigEndian(header[4..],Size);
+        BinaryPrimitives.WriteInt32BigEndian(header,width);
+        BinaryPrimitives.WriteInt32BigEndian(header[4..],height);
         header[8] = 8; header[9] = 2; // RGB, oito bits por canal
         Chunk(png,"IHDR"u8,header);
         using var compressed = new MemoryStream();
         using (var deflate = new ZLibStream(compressed,CompressionLevel.Fastest,true))
         {
-            for (int y = 0; y < Size; y++)
+            for (int y = 0; y < height; y++)
             {
                 deflate.WriteByte(0); // Filtro PNG "None": RGB na ordem original da linha.
                 deflate.Write(rgb,y*stride,stride);

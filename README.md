@@ -408,3 +408,9 @@ ORDER BY s.[Path];
 ### Personalização do perfil público
 
 `PUT /api/profiles/me/appearance` altera somente a bio e a foto da sessão autenticada. A bio aceita até 160 caracteres. Para trocar a foto, o cliente envia apenas um recorte RGB de 192 × 192 pixels, codificado em Base64 no campo `photoRgb`. A API gera um PNG sem os metadados do arquivo original. Omitir a foto conserva a atual; `removePhoto: true` a remove. O catálogo transporta apenas o endereço da foto, nunca os pixels em cada avaliação.
+
+### Análise de comportamento local
+
+Com consentimento explícito em **Preferências de cookies**, a home e o catálogo sem pesquisa enviam cliques e faixas de rolagem de visitantes. Cada entrada na página gera um novo código aleatório. Não se capturam DOM, imagem da tela, textos, URL, nome, conta nem IP na tabela. O replay é esquemático: grade 10×10, tipo de interação, ordem e segundos relativos. A coleta respeita DNT/GPC; desligá-la interrompe novos envios. A limpeza horária remove registros com mais de sete dias. O limite é 80 eventos por visita no cliente e há limitação de requisições no servidor.
+
+Para abrir o painel, execute `./tools/Export-BehaviorReport.ps1` no PowerShell e abra o HTML local indicado. A exportação consulta no máximo 15 mil eventos recentes e não cria endpoint público de consulta. Fora do LocalDB, forneça a conexão de leitura via variável `CINECATALOG_REPORT_CONNECTION`. Não publique o relatório gerado: snapshots exportados não são apagados pela retenção do banco.

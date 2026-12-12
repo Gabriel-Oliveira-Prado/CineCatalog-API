@@ -32,10 +32,17 @@ public sealed class ActivityConfiguration : IEntityTypeConfiguration<ActivityEnt
 
 public sealed class AccountActivity(CineCatalogDbContext db) : IAccountActivity
 {
-    public async Task<PagedResult<ActivityItem>> ListAsync(Guid userId, int page, CancellationToken ct)
+    public async Task<PagedResult<ActivityItem>> ListAsync(Guid userId, int page, CancellationToken ct, string? group=null)
     {
         const int size = 20;
         var rows = db.Set<ActivityEntry>().AsNoTracking().Where(e => e.UserId == userId);
+        rows=group switch {
+            "films"=>rows.Where(e=>e.Kind=="opened"),
+            "favorites"=>rows.Where(e=>e.Kind=="favorited" || e.Kind=="unfavorited"),
+            "watchlist"=>rows.Where(e=>e.Kind=="saved" || e.Kind=="unsaved"),
+            "reviews"=>rows.Where(e=>e.Kind=="reviewed" || e.Kind=="reviewEdited" || e.Kind=="reviewRemoved"),
+            _=>rows
+        };
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(e => e.ActivityAt).ThenByDescending(e => e.Id)
             .Skip((page-1)*size).Take(size)

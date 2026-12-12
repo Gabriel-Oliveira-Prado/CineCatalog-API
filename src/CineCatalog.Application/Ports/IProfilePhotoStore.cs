@@ -7,3 +7,8 @@ public interface IProfilePhotoStore
     Task RemoveAsync(Guid userId, CancellationToken ct);
     Task<byte[]?> ReadAsync(Guid userId, Guid version, CancellationToken ct);
 }
+public interface IProfileCoverStore
+{
+    Task<Guid?> WriteAsync(Guid userId,byte[]? png,CancellationToken ct);
+    Task<byte[]?> ReadAsync(Guid userId,Guid version,CancellationToken ct);
+}

@@ -176,6 +176,13 @@ public sealed class TmdbClient : IExternalMovieCatalog
         }));
     }
 
+    public async Task<IReadOnlyList<CastCredit>> GetCastAsync(int id)
+    {
+        var credits=await GetCreditsAsync(id);
+        return credits.Cast.Where(c=>!string.IsNullOrWhiteSpace(c.Name)).Take(20)
+            .Select(c=>new CastCredit(c.Name,c.Character,BuildImageUrl(c.ProfilePath,"https://image.tmdb.org/t/p/w185"))).ToList();
+    }
+
     private async Task<TmdbCredits> GetCreditsAsync(int id)
     {
         return await GetJsonAsync<TmdbCredits>(BuildUrl($"movie/{id}/credits", new Dictionary<string, string>

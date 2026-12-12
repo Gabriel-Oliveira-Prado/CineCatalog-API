@@ -36,6 +36,9 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork>(provider => provider.GetRequiredService<CineCatalogDbContext>());
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IBehaviorSamples, BehaviorSamples>();
+        services.AddHostedService<BehaviorRetention>();
+        services.AddScoped<IProfileCoverStore, ProfileCoverStore>();
         services.AddScoped<IProfilePhotoStore, ProfilePhotoStore>();
         services.AddScoped<ISocialProfiles, SocialProfiles>();
         services.AddScoped<IAccountActivity, AccountActivity>();

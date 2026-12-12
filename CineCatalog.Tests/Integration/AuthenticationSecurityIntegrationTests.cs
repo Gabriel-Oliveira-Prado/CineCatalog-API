@@ -23,6 +23,21 @@ public class AuthenticationSecurityIntegrationTests
     private const string JwtKey = "Integration-Test-Only-JWT-Key-With-At-Least-32-Bytes";
 
     [Fact]
+    public async Task Behavior_OnlyAcceptsCoarseEventsWithExplicitConsent()
+    {
+        await using var factory=CreateFactory();
+        using var client=CreateClient(factory);
+        var point=new BehaviorPoint(Guid.NewGuid(),1,"home","desktop","click",3,5,2);
+        (await client.PostAsJsonAsync("/api/behavior",point)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        client.DefaultRequestHeaders.Add("X-Cine-Consent","behavior-v1");
+        (await client.PostAsJsonAsync("/api/behavior",point with { Page="/perfil" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync("/api/behavior",point with { X=10 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync("/api/behavior",point)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using var scope=factory.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>().Set<BehaviorRow>().CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Personalization_PersistsBioAndPhoto_AndRejectsInvalidChanges()
     {
         await using var factory = CreateFactory();
@@ -68,7 +83,7 @@ public class AuthenticationSecurityIntegrationTests
         db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "favorites", Allowed = true, Visible = false });
         await db.SaveChangesAsync();
         var visitor = await client.GetFromJsonAsync<List<ScreenAccess>>("/api/screens");
-        visitor!.Should().HaveCount(15);
+        visitor!.Should().HaveCount(16);
         visitor!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
         using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/screens",cookie);
         var screens = await response.Content.ReadFromJsonAsync<List<ScreenAccess>>();

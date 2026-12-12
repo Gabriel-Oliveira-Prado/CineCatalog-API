@@ -83,6 +83,10 @@ public sealed class User
     }
 
     // A personalização pública não altera nome, e-mail, senha nem a visibilidade das listas.
+    public void SetFavoritesVisibility(bool visible, DateTime now)
+    {
+        EnsureUtc(now); ShareFavorites=visible; UpdatedAt=now;
+    }
     public void Personalize(string? bio, Guid? photoVersion, bool removePhoto, DateTime now)
     {
         EnsureUtc(now);

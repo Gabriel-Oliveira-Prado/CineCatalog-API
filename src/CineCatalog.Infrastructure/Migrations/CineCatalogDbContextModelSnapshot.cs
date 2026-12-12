@@ -442,11 +442,83 @@ namespace CineCatalog_API.Migrations
                         },
                         new
                         {
+                            Key = "preferences",
+                            Path = "/preferencias",
+                            RequiresAccount = true,
+                            Title = "Preferências"
+                        },
+                        new
+                        {
                             Key = "settings",
                             Path = "/configuracoes",
                             RequiresAccount = true,
                             Title = "Configurações da conta"
                         });
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.BehaviorRow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<string>("Page")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("Visit")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("X")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Y")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedAt");
+
+                    b.ToTable("BehaviorSamples", (string)null);
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfileCover", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Png")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ProfileCovers", (string)null);
                 });
 
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", b =>
@@ -575,6 +647,15 @@ namespace CineCatalog_API.Migrations
                         .IsRequired();
 
                     b.Navigation("Movie");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfileCover", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("CineCatalog_API.Infrastructure.Repositories.ProfileCover", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", b =>

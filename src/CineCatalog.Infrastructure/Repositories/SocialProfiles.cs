@@ -13,7 +13,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
-            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio), u.ShareFavorites })
+            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio, db.Set<ProfileCover>().Where(p=>p.UserId==u.Id).Select(p=>(Guid?)p.Version).FirstOrDefault()), u.ShareFavorites })
             .SingleOrDefaultAsync(ct);
         if (person is null) return null;
         var favorites = person.ShareFavorites ? await Page(db.Favorites.AsNoTracking()

@@ -11,9 +11,9 @@ namespace CineCatalog_API.Controllers;
 public sealed class AccountActivityController(IAccountActivity activity) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery, Range(1,1000000)] int page=1, CancellationToken ct=default) =>
+    public async Task<IActionResult> List([FromQuery, Range(1,1000000)] int page=1, CancellationToken ct=default, [FromQuery,RegularExpression("^(films|favorites|watchlist|reviews)$")] string? group=null) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
-            ? Ok(await activity.ListAsync(id, page, ct)) : Unauthorized();
+            ? Ok(await activity.ListAsync(id, page, ct, group)) : Unauthorized();
 
     [HttpPost("opened/{movieId:guid}")]
     public async Task<IActionResult> Open(Guid movieId, CancellationToken ct)

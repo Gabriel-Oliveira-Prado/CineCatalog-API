@@ -27,6 +27,7 @@ builder.Host.UseSerilog();
 
 // Registra os controladores HTTP antes de montar a aplicação.
 builder.Services.AddControllers();
+builder.Services.AddMemoryCache();
 
 // Permite que apenas a origem configurada envie requisições com cookies.
 builder.Services.AddCors(options =>
@@ -45,6 +46,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("behavior",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local",_=>new FixedWindowRateLimiterOptions{PermitLimit=100,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
     options.AddPolicy("auth-limiter", httpContext =>
     {
         var ipAddress = httpContext.Connection.RemoteIpAddress?.ToString()

@@ -36,7 +36,7 @@ public sealed class ScreenConfiguration : IEntityTypeConfiguration<AppScreen>, I
             S("register","/cadastro","Cadastro"),S("notFound","*","Página não encontrada"),
             S("profile","/perfil","Meu perfil",true),S("favorites","/favoritos","Favoritos",true),
             S("watchlist","/quero-assistir","Quero assistir",true),S("activity","/perfil/atividade","Minha atividade",true),
-            S("settings","/configuracoes","Configurações da conta",true));
+            S("preferences","/preferencias","Preferências",true),S("settings","/configuracoes","Configurações da conta",true));
     }
     public void Configure(EntityTypeBuilder<UserScreenRule> b)
     {

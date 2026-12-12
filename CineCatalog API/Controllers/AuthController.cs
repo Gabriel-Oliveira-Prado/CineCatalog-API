@@ -139,6 +139,10 @@ namespace CineCatalog_API.Controllers
                 return Unauthorized("Usuário não autenticado ou inválido.");
             }
 
+            // Compatibilidade com clientes antigos sem contornar a permissão da nova tela.
+            if (request.ShareFavorites.HasValue && !await HttpContext.RequestServices
+                .GetRequiredService<CineCatalog_API.Application.Ports.IScreenAccess>()
+                .AllowsAsync(userId,"preferences",HttpContext.RequestAborted)) return Forbid();
             return Ok(await _authService.UpdateProfileAsync(userId, request));
         }
 

@@ -7,6 +7,15 @@ public record EditAppearance(string? Bio, byte[]? PhotoRgb = null, bool RemovePh
 
 public sealed class ProfileAppearanceService(IUserRepository users, IProfilePhotoStore photos, IUnitOfWork unit, IClock clock)
 {
+    public static byte[]? EncodeCover(byte[]? pixels) => pixels is null ? null : AvatarPng.Encode(pixels,768,192);
+
+    public async Task SetVisibilityAsync(Guid id,bool visible)
+    {
+        var user=await users.GetByIdAsync(id) ?? throw new NotFoundException("Conta não encontrada.");
+        user.SetFavoritesVisibility(visible,clock.UtcNow);
+        await unit.SaveChangesAsync();
+    }
+
     public async Task<ProfileIdentity> SaveAsync(Guid userId, EditAppearance edit, CancellationToken ct)
     {
         var user = await users.GetByIdAsync(userId) ?? throw new NotFoundException("Perfil não encontrado.");

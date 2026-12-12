@@ -18,6 +18,29 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
         return Ok(await service.SaveAsync(id, edit, ct));
     }
 
+    public record CoverInput([property:System.Text.Json.Serialization.JsonRequired] byte[]? Pixels);
+    public record VisibilityInput([property:System.Text.Json.Serialization.JsonRequired] bool ShareFavorites);
+    [HttpPut("me/cover"), Authorize, RequiresScreen("profile"), RequestSizeLimit(610000)]
+    public async Task<IActionResult> Cover(CoverInput input,[FromServices] IProfileCoverStore store,CancellationToken ct)
+    {
+        if(!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)) return Unauthorized();
+        var version=await store.WriteAsync(id,ProfileAppearanceService.EncodeCover(input.Pixels),ct);
+        return Ok(new {coverVersion=version});
+    }
+    [HttpGet("{id:guid}/cover/{version:guid}"), AllowAnonymous]
+    public async Task<IActionResult> Cover(Guid id,Guid version,[FromServices] IProfileCoverStore store,CancellationToken ct)
+    {
+        var png=await store.ReadAsync(id,version,ct);
+        return png is null?NotFound():File(png,"image/png");
+    }
+    [HttpPut("me/preferences"), Authorize, RequiresScreen("preferences")]
+    public async Task<IActionResult> Preferences(VisibilityInput input,[FromServices] ProfileAppearanceService service)
+    {
+        if(!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)) return Unauthorized();
+        await service.SetVisibilityAsync(id,input.ShareFavorites);
+        return NoContent();
+    }
+
     [HttpGet("{id:guid}/avatar/{version:guid}"), AllowAnonymous]
     public async Task<IActionResult> Avatar(Guid id, Guid version, [FromServices] IProfilePhotoStore store, CancellationToken ct)
     {

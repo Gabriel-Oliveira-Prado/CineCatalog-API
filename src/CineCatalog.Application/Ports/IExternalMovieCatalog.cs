@@ -32,8 +32,11 @@ public sealed record ExternalStreamingAvailability(
     string? Link,
     IReadOnlyList<ExternalStreamingOffer> Offers);
 
+public record CastCredit(string Name,string? Character,string? PhotoUrl);
+
 public interface IExternalMovieCatalog
 {
+    Task<IReadOnlyList<CastCredit>> GetCastAsync(int id) => Task.FromResult<IReadOnlyList<CastCredit>>([]);
     Task<IReadOnlyList<ExternalMovieReference>> SearchAsync(string query);
     Task<IReadOnlyList<ExternalMovieReference>> GetTrendingAsync();
     Task<ExternalMovieDetails?> GetDetailsAsync(int externalMovieId);
