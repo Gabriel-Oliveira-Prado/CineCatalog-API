@@ -7,6 +7,7 @@ namespace CineCatalog_API.Controllers;
 
 [ApiController, Authorize, Route("api/watchlist")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[RequiresScreen("watchlist")]
 public sealed class WatchlistController(IWatchlistService watchlist) : ControllerBase
 {
     private bool TryUser(out Guid id) => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id);

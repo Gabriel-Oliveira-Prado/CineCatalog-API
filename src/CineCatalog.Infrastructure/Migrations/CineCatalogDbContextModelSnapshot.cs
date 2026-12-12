@@ -311,6 +311,164 @@ namespace CineCatalog_API.Migrations
                     b.ToTable("AccountActivity", (string)null);
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.AppScreen", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("RequiresAccount")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("Path")
+                        .IsUnique();
+
+                    b.ToTable("AppScreens", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Key = "home",
+                            Path = "/",
+                            RequiresAccount = false,
+                            Title = "Início"
+                        },
+                        new
+                        {
+                            Key = "catalog",
+                            Path = "/catalogo",
+                            RequiresAccount = false,
+                            Title = "Catálogo"
+                        },
+                        new
+                        {
+                            Key = "movie",
+                            Path = "/filme/:id/:slug?",
+                            RequiresAccount = false,
+                            Title = "Filme"
+                        },
+                        new
+                        {
+                            Key = "publicProfile",
+                            Path = "/perfil/:id",
+                            RequiresAccount = false,
+                            Title = "Perfil público"
+                        },
+                        new
+                        {
+                            Key = "terms",
+                            Path = "/termos",
+                            RequiresAccount = false,
+                            Title = "Termos de uso"
+                        },
+                        new
+                        {
+                            Key = "privacy",
+                            Path = "/privacidade",
+                            RequiresAccount = false,
+                            Title = "Privacidade"
+                        },
+                        new
+                        {
+                            Key = "cookies",
+                            Path = "/cookies",
+                            RequiresAccount = false,
+                            Title = "Cookies"
+                        },
+                        new
+                        {
+                            Key = "login",
+                            Path = "/login",
+                            RequiresAccount = false,
+                            Title = "Entrar"
+                        },
+                        new
+                        {
+                            Key = "register",
+                            Path = "/cadastro",
+                            RequiresAccount = false,
+                            Title = "Cadastro"
+                        },
+                        new
+                        {
+                            Key = "notFound",
+                            Path = "*",
+                            RequiresAccount = false,
+                            Title = "Página não encontrada"
+                        },
+                        new
+                        {
+                            Key = "profile",
+                            Path = "/perfil",
+                            RequiresAccount = true,
+                            Title = "Meu perfil"
+                        },
+                        new
+                        {
+                            Key = "favorites",
+                            Path = "/favoritos",
+                            RequiresAccount = true,
+                            Title = "Favoritos"
+                        },
+                        new
+                        {
+                            Key = "watchlist",
+                            Path = "/quero-assistir",
+                            RequiresAccount = true,
+                            Title = "Quero assistir"
+                        },
+                        new
+                        {
+                            Key = "activity",
+                            Path = "/perfil/atividade",
+                            RequiresAccount = true,
+                            Title = "Minha atividade"
+                        },
+                        new
+                        {
+                            Key = "settings",
+                            Path = "/configuracoes",
+                            RequiresAccount = true,
+                            Title = "Configurações da conta"
+                        });
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ScreenKey")
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<bool>("Allowed")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("Visible")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId", "ScreenKey");
+
+                    b.HasIndex("ScreenKey");
+
+                    b.ToTable("UserScreenRules", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserScreenRules_Visibility", "[Allowed] = 1 OR [Visible] = 0");
+                        });
+                });
+
             modelBuilder.Entity("MovieGenre", b =>
                 {
                     b.Property<Guid>("MovieId")
@@ -396,6 +554,21 @@ namespace CineCatalog_API.Migrations
                         .IsRequired();
 
                     b.Navigation("Movie");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>
+                {
+                    b.HasOne("CineCatalog_API.Infrastructure.Repositories.AppScreen", null)
+                        .WithMany()
+                        .HasForeignKey("ScreenKey")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MovieGenre", b =>

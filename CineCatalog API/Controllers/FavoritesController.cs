@@ -13,6 +13,7 @@ namespace CineCatalog_API.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [Authorize]
+    [RequiresScreen("favorites")]
     public class FavoritesController : ControllerBase
     {
         private readonly IFavoriteService _favoriteService;

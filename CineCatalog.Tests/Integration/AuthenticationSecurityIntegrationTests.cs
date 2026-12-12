@@ -6,6 +6,7 @@ using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Domain.ValueObjects;
 using CineCatalog_API.Infrastructure.Data;
+using CineCatalog_API.Infrastructure.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -20,6 +21,33 @@ public class AuthenticationSecurityIntegrationTests
 {
     private const string FrontendOrigin = "https://frontend.cinecatalog.test";
     private const string JwtKey = "Integration-Test-Only-JWT-Key-With-At-Least-32-Bytes";
+
+    [Fact]
+    public async Task ScreenRules_SeparateVisibilityFromAccess_AndDoNotChangeOtherAccounts()
+    {
+        await using var factory = CreateFactory();
+        using var client = CreateClient(factory);
+        var account = await RegisterAsync(client);
+        using var login = await LoginAsync(client, account.Email, account.Password);
+        var cookie = CreateCookieHeader(GetSetCookies(login));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>();
+        var user = await db.Users.SingleAsync();
+        db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "activity", Allowed = false, Visible = false });
+        db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "favorites", Allowed = true, Visible = false });
+        await db.SaveChangesAsync();
+        var visitor = await client.GetFromJsonAsync<List<ScreenAccess>>("/api/screens");
+        visitor!.Should().HaveCount(15);
+        visitor!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
+        using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/screens",cookie);
+        var screens = await response.Content.ReadFromJsonAsync<List<ScreenAccess>>();
+        screens!.Single(s=>s.Key=="favorites").Should().Match<ScreenAccess>(s=>s.Allowed && !s.Visible);
+        screens!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
+        (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/me/activity",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/favorites",cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var directory = scope.ServiceProvider.GetRequiredService<IScreenAccess>();
+        (await directory.AllowsAsync(Guid.NewGuid(),"activity",default)).Should().BeTrue();
+    }
 
     [Fact]
     public async Task PublicProfile_IsReadableWithoutLogin_ButAccountAndPeopleSearchAreProtected()
@@ -327,6 +355,8 @@ public class AuthenticationSecurityIntegrationTests
 
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory)
     {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>().Database.EnsureCreated();
         return factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false,

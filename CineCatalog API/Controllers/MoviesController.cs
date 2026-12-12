@@ -58,6 +58,7 @@ namespace CineCatalog_API.Controllers
             return Ok(result);
         }
 
+        [RequiresScreen("activity")]
         [HttpGet("me/reviews")]
         [Authorize]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

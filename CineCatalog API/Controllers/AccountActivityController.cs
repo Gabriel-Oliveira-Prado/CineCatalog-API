@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CineCatalog_API.Controllers;
 
 [Authorize, ApiController, Route("api/me/activity"), ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
+[RequiresScreen("activity")]
 public sealed class AccountActivityController(IAccountActivity activity) : ControllerBase
 {
     [HttpGet]

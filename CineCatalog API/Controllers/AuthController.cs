@@ -119,6 +119,7 @@ namespace CineCatalog_API.Controllers
         }
 
         /// <summary>Atualiza nome, e-mail e avatar do usuário autenticado.</summary>
+        [RequiresScreen("settings")]
         [HttpPut("me")]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UserResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -142,6 +143,7 @@ namespace CineCatalog_API.Controllers
         }
 
         /// <summary>Altera a senha e encerra a sessão atual.</summary>
+        [RequiresScreen("settings")]
         [HttpPut("change-password")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]

@@ -385,3 +385,22 @@ CineCatalog-API/
 ## Licença
 
 Distribuído sob a [licença MIT](LICENSE). O uso da API do TMDb continua sujeito aos termos do próprio TMDb.
+
+### Cadastro de telas e acesso por conta
+
+A migração `RegisterAppScreens` cria `AppScreens` (chave estável, rota, título e necessidade de login) e `UserScreenRules` (exceções por conta e tela). Sem exceção, o visitante vê as telas públicas; uma conta também recebe as telas autenticadas. Nas telas privadas, `Allowed` controla acesso e `Visible` controla o atalho na navegação. Ocultar um atalho não bloqueia o endereço. As páginas públicas continuam públicas, mesmo que um atalho seja ocultado.
+
+`GET /api/screens` retorna as decisões efetivas apenas para a sessão atual. Não há endpoint público para conceder privilégios. Exceções são administradas no banco usando o ID da conta e a chave da tela. Os controladores de dados privados verificam acesso independentemente dos menus. Logout e exclusão de conta continuam disponíveis no servidor.
+
+Consulta somente leitura no SQL Server para conferir as telas de uma conta (informe o identificador no parâmetro `@UserId`):
+
+```sql
+SELECT s.[Key], s.[Path],
+       CONVERT(bit, CASE WHEN s.RequiresAccount = 0 THEN 1 ELSE COALESCE(r.Allowed, 1) END) AS Acesso,
+       CONVERT(bit, CASE WHEN s.RequiresAccount = 1 AND r.Allowed = 0 THEN 0 ELSE COALESCE(r.Visible, 1) END) AS Visivel
+FROM Users AS u
+CROSS JOIN AppScreens AS s
+LEFT JOIN UserScreenRules AS r ON r.UserId = u.Id AND r.ScreenKey = s.[Key]
+WHERE u.Id = @UserId
+ORDER BY s.[Path];
+```

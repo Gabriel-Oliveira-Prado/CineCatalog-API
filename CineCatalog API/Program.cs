@@ -18,17 +18,17 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
-// Configure Serilog from appsettings.json
+// Lê níveis e destinos dos logs da configuração de cada ambiente.
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
     .CreateLogger();
 
 builder.Host.UseSerilog();
 
-// Add services to the container.
+// Registra os controladores HTTP antes de montar a aplicação.
 builder.Services.AddControllers();
 
-// Configure CORS
+// Permite que apenas a origem configurada envie requisições com cookies.
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("DefaultPolicy", policy =>
@@ -41,7 +41,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-// Configure Rate Limiting by IP
+// Limita tentativas de autenticação por IP; ao atingir o limite, responde com HTTP 429.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
@@ -60,6 +60,7 @@ builder.Services.AddRateLimiter(options =>
     });
 });
 
+// Valida a duração da renovação antes de registrar as políticas de sessão.
 var refreshDurationValue = builder.Configuration["Jwt:RefreshTokenDurationInDays"] ?? "7";
 if (!double.TryParse(refreshDurationValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var refreshDurationDays)
     || refreshDurationDays <= 0)
@@ -67,6 +68,7 @@ if (!double.TryParse(refreshDurationValue, NumberStyles.Float, CultureInfo.Invar
     throw new InvalidOperationException("Jwt:RefreshTokenDurationInDays must be a positive number.");
 }
 
+// Conecta os casos de uso às portas; a infraestrutura fornece banco e integrações.
 builder.Services.AddApplication(
     new AuthSessionOptions { RefreshTokenDurationDays = refreshDurationDays },
     new CatalogSyncPolicy
@@ -75,13 +77,13 @@ builder.Services.AddApplication(
     });
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Configure Swagger
+// Registra a documentação dos contratos HTTP.
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerDocumentation();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Expõe a interface de documentação em desenvolvimento e ativa HSTS fora dele.
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -95,9 +97,10 @@ else
     app.UseHsts();
 }
 
-// Global Exception Handler Middleware
+// Captura falhas antes dos demais componentes para padronizar as respostas de erro.
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
+// Restringe incorporação, permissões e interpretação de conteúdo das respostas.
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -117,16 +120,16 @@ app.UseHttpsRedirection();
 app.UseCors("DefaultPolicy");
 app.UseRateLimiter();
 
-// Authentication & Authorization (Critical order!)
+// Primeiro identifica a sessão; só depois aplica as regras de acesso.
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
-// Redirect Root URL to Swagger UI
+// Encaminha a raiz à documentação, disponível em desenvolvimento.
 app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous();
 
-// Apply database migrations and seed data
+// Em execução normal, aplica migrações e inicializa o catálogo antes de receber tráfego.
 if (!app.Environment.IsEnvironment("Testing"))
 {
     using var scope = app.Services.CreateScope();

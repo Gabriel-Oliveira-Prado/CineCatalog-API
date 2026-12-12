@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ISocialProfiles, SocialProfiles>();
         services.AddScoped<IAccountActivity, AccountActivity>();
+        services.AddScoped<IScreenAccess, ScreenDirectory>();
         services.AddScoped<IMovieRepository, MovieRepository>();
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
