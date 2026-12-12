@@ -44,9 +44,19 @@ public sealed class MovieRepository : IMovieRepository
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var normalizedSearch = search.ToLower();
+            var normalizedSearch = search.Trim().ToLowerInvariant();
+            // Ignora a pontuação de títulos compostos sem alterar o texto exibido.
+            // O mesmo filtro é usado antes da importação e antes de paginar o catálogo.
+            var title = string.Concat(normalizedSearch.Where(c =>
+                !char.IsWhiteSpace(c) && c is not ('-' or '–' or '—' or ':' or '.')));
+            var sqlServer = _context.Database.IsSqlServer();
             query = query.Where(movie =>
-                movie.Title.ToLower().Contains(normalizedSearch)
+                (title.Length == 0
+                    ? movie.Title.ToLower().Contains(normalizedSearch)
+                    : (sqlServer ? EF.Functions.Collate(movie.Title, "Latin1_General_100_CI_AI") : movie.Title.ToLower())
+                        .Replace(" ", "").Replace("-", "").Replace("–", "").Replace("—", "")
+                        .Replace(":", "").Replace(".", "").Contains(title))
+                || movie.Director.ToLower().Contains(normalizedSearch)
                 || movie.Description.ToLower().Contains(normalizedSearch)
                 || movie.Synopsis.ToLower().Contains(normalizedSearch));
         }

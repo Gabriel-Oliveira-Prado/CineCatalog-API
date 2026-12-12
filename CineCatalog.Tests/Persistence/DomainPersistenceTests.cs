@@ -267,10 +267,31 @@ public sealed class DomainPersistenceTests
         await act.Should().ThrowExactlyAsync<DbUpdateException>();
     }
 
-    private static Movie CreateMovie(Guid id, DateTime now)
+    [Fact]
+    public async Task Busca_encontra_titulo_parcial_com_ou_sem_hifen_e_respeita_os_filtros()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var movie = CreateMovie(Guid.NewGuid(), DateTime.UtcNow, "Homem-Aranha: Um Novo Dia");
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        var repository = new MovieRepository(db);
+        foreach (var term in new[] { "homem ara", "  HoMeM   ARAN ", "homem-ara", "homemaranha", "aranha um", "test director" })
+        {
+            var result = await repository.GetFilteredAndPaginatedAsync(term, null, null, 2026, null, null, 1, 10, "title", false);
+            result.Movies.Should().ContainSingle(m => m.Id == movie.Id);
+        }
+        var excluded = await repository.GetFilteredAndPaginatedAsync("homem ara", null, null, 2001, null, null, 1, 10, null, false);
+        excluded.TotalCount.Should().Be(0);
+    }
+
+    private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie")
     {
         var metadata = MovieMetadata.ForManual(
-            "Concurrent Movie",
+            title,
             "Concurrency test",
             "A movie used to exercise optimistic concurrency.",
             "Test Director",

@@ -8,6 +8,21 @@ namespace CineCatalog.Tests.Domain;
 public sealed class InputValidatorTests
 {
     [Fact]
+    public void Comentarios_seguem_as_mesmas_regras_na_criacao_e_edicao()
+    {
+        var create = new ReviewCreateRequestValidator();
+        var update = new ReviewUpdateRequestValidator();
+        foreach (var (text, valid) in new[] {
+            ("  \n\t", false), ("\u200b ", false), ("texto\0", false),
+            (new string('a', 2001), false), (new string('a', 2000), true),
+            ("D'Artagnan\n<b>Ótimo</b>", true) })
+        {
+            create.Validate(new ReviewCreateRequest { Comment = text, Rating = 4 }).IsValid.Should().Be(valid);
+            update.Validate(new ReviewUpdateRequest { Comment = text, Rating = 4 }).IsValid.Should().Be(valid);
+        }
+    }
+
+    [Fact]
     public void ProfileValidator_ShouldLimitEmailToDomainMaximum()
     {
         var validator = new UserUpdateProfileRequestValidator();

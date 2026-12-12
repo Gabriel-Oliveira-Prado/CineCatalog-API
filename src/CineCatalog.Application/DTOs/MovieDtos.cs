@@ -84,6 +84,7 @@ namespace CineCatalog_API.Application.DTOs
         private int _pageNumber = 1;
         private int _pageSize = 10;
 
+        [System.ComponentModel.DataAnnotations.MaxLength(200, ErrorMessage = "Pesquise com até 200 caracteres.")]
         public string? Search { get; set; }
         public string? Genre { get; set; }
         public string? Director { get; set; }

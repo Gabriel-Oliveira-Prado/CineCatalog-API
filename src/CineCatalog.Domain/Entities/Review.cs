@@ -5,6 +5,8 @@ namespace CineCatalog_API.Domain.Entities;
 
 public sealed class Review
 {
+    public const int MaxCommentLength = 2000;
+
     private Review()
     {
     }
@@ -68,25 +70,24 @@ public sealed class Review
         }
     }
 
+    // Uma nota pode existir sem texto. Se houver comentário, só aceitamos
+    // texto legível, permitindo tabulações e quebras de linha.
+    public static string? CommentError(string? comment)
+    {
+        if (string.IsNullOrEmpty(comment)) return null;
+        if (comment.Length > MaxCommentLength)
+            return $"O comentário não pode exceder {MaxCommentLength} caracteres.";
+        if (comment.Any(c => char.IsControl(c) && c is not ('\t' or '\r' or '\n')))
+            return "O comentário contém caracteres de controle inválidos.";
+        if (comment.All(c => char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
+            return "O comentário não pode consistir apenas de espaços em branco.";
+        return null;
+    }
+
     private static string NormalizeComment(string? comment)
     {
-        if (comment is null || comment.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        if (string.IsNullOrWhiteSpace(comment))
-        {
-            throw new DomainValidationException("O comentário não pode consistir apenas de espaços em branco.");
-        }
-
-        var normalized = comment.Trim();
-        if (normalized.Length > 2000)
-        {
-            throw new DomainValidationException("O comentário não pode exceder 2000 caracteres.");
-        }
-
-        return normalized;
+        if (CommentError(comment) is { } error) throw new DomainValidationException(error);
+        return comment?.Trim() ?? string.Empty;
     }
 
     private static void EnsureRating(ReviewScore? rating)

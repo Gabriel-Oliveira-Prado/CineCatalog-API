@@ -173,6 +173,7 @@ namespace CineCatalog_API.Controllers
         /// Adiciona uma avaliação de nota/comentário para o filme. (Requer Autenticação)
         /// </summary>
         [HttpPost("{id:guid}/reviews")]
+        [RequestSizeLimit(16 * 1024)] // Inclui a representação JSON escapada de até 2.000 caracteres.
         [Authorize]
         [ProducesResponseType(StatusCodes.Status201Created, Type = typeof(ReviewResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -214,6 +215,7 @@ namespace CineCatalog_API.Controllers
         /// Atualiza uma avaliação existente. Apenas o autor pode editar. (Requer Autenticação)
         /// </summary>
         [HttpPut("{id:guid}/reviews/{reviewId:guid}")]
+        [RequestSizeLimit(16 * 1024)]
         [Authorize]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ReviewResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
