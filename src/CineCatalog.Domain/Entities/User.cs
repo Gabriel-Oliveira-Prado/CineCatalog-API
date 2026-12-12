@@ -28,6 +28,8 @@ public sealed class User
     public DateTime UpdatedAt { get; private set; }
     public bool IsActive { get; private set; }
     public bool ShareFavorites { get; private set; }
+    public const int MaxBioLength = 160;
+    public string? Bio { get; private set; }
     public string? AvatarUrl { get; private set; }
     public string? SessionTokenHash { get; private set; }
     public DateTime? SessionExpiresAt { get; private set; }
@@ -70,13 +72,26 @@ public sealed class User
         EnsureUtc(now);
         var normalizedName = NormalizeName(name, minimumLength: 1);
         var normalizedEmail = email ?? throw new DomainValidationException("O e-mail é obrigatório.");
-        var normalizedAvatarUrl = NormalizeOptionalHttpUrl(avatarUrl, 500, "avatar");
+        var normalizedAvatarUrl = avatarUrl == AvatarUrl ? AvatarUrl : NormalizeOptionalHttpUrl(avatarUrl, 500, "avatar");
 
         Name = normalizedName;
         NameKey = normalizedName.ToUpperInvariant();
         Email = normalizedEmail;
         AvatarUrl = normalizedAvatarUrl;
         if (shareFavorites.HasValue) ShareFavorites = shareFavorites.Value;
+        UpdatedAt = now;
+    }
+
+    // A personalização pública não altera nome, e-mail, senha nem a visibilidade das listas.
+    public void Personalize(string? bio, Guid? photoVersion, bool removePhoto, DateTime now)
+    {
+        EnsureUtc(now);
+        var text = bio?.Trim();
+        if (text?.Length > MaxBioLength)
+            throw new DomainValidationException($"A bio deve ter até {MaxBioLength} caracteres.");
+        Bio = string.IsNullOrEmpty(text) ? null : text;
+        if (removePhoto) AvatarUrl = null;
+        else if (photoVersion is Guid version) AvatarUrl = $"/api/profiles/{Id}/avatar/{version}";
         UpdatedAt = now;
     }
 

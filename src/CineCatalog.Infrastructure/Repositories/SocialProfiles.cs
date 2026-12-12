@@ -13,13 +13,13 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
-            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl), u.ShareFavorites })
+            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio), u.ShareFavorites })
             .SingleOrDefaultAsync(ct);
         if (person is null) return null;
         var favorites = person.ShareFavorites ? await Page(db.Favorites.AsNoTracking()
             .Where(f => f.UserId == id && f.User.IsActive && f.User.ShareFavorites)
             .OrderBy(f => f.Movie.Title).ThenBy(f => f.MovieId)
-            .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear)), favoritesPage, ct) : null;
+            .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear, f.Movie.AverageRating)), favoritesPage, ct) : null;
         var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
         if (stars is int value)
         {

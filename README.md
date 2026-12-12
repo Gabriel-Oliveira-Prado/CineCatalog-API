@@ -404,3 +404,7 @@ LEFT JOIN UserScreenRules AS r ON r.UserId = u.Id AND r.ScreenKey = s.[Key]
 WHERE u.Id = @UserId
 ORDER BY s.[Path];
 ```
+
+### Personalização do perfil público
+
+`PUT /api/profiles/me/appearance` altera somente a bio e a foto da sessão autenticada. A bio aceita até 160 caracteres. Para trocar a foto, o cliente envia apenas um recorte RGB de 192 × 192 pixels, codificado em Base64 no campo `photoRgb`. A API gera um PNG sem os metadados do arquivo original. Omitir a foto conserva a atual; `removePhoto: true` a remove. O catálogo transporta apenas o endereço da foto, nunca os pixels em cada avaliação.

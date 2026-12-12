@@ -33,6 +33,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.IsActive).IsRequired();
         // Keep the existing nvarchar(max) schema; the domain object enforces the URL limit.
         builder.Property(user => user.AvatarUrl);
+        builder.Property(user => user.Bio).HasMaxLength(User.MaxBioLength);
 
         builder.Navigation(user => user.Reviews).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(user => user.Favorites).UsePropertyAccessMode(PropertyAccessMode.Field);

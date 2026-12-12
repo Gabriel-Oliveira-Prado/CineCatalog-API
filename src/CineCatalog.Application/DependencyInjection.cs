@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddSingleton(authSessionOptions);
         services.AddSingleton(catalogSyncPolicy);
 
+        services.AddScoped<ProfileAppearanceService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IGenreService, GenreService>();

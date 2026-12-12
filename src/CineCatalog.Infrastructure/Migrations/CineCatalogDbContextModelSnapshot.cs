@@ -189,6 +189,10 @@ namespace CineCatalog_API.Migrations
                     b.Property<string>("AvatarUrl")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Bio")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -445,6 +449,23 @@ namespace CineCatalog_API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Png")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ProfilePhotos", (string)null);
+                });
+
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -554,6 +575,15 @@ namespace CineCatalog_API.Migrations
                         .IsRequired();
 
                     b.Navigation("Movie");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>

@@ -146,7 +146,7 @@ public sealed class AuthService : IAuthService
 
         if (await _userRepository.IsNameTakenAsync(request.Name, userId))
             throw new ConflictException("Este nome de usuário já está em uso.");
-        user.UpdateProfile(request.Name, email, request.AvatarUrl, _clock.UtcNow, request.ShareFavorites);
+        user.UpdateProfile(request.Name, email, request.AvatarUrl ?? user.AvatarUrl, _clock.UtcNow, request.ShareFavorites);
         await _unitOfWork.SaveChangesAsync();
         return EntityMapper.ToResponse(user);
     }

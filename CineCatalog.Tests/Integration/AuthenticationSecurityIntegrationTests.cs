@@ -23,6 +23,37 @@ public class AuthenticationSecurityIntegrationTests
     private const string JwtKey = "Integration-Test-Only-JWT-Key-With-At-Least-32-Bytes";
 
     [Fact]
+    public async Task Personalization_PersistsBioAndPhoto_AndRejectsInvalidChanges()
+    {
+        await using var factory = CreateFactory();
+        using var client = CreateClient(factory);
+        const string path = "/api/profiles/me/appearance";
+        (await client.PutAsJsonAsync(path,new { bio = "Anônimo" })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var credentials = await RegisterAsync(client);
+        using var login = await LoginAsync(client, credentials.Email, credentials.Password);
+        var cookie = CreateCookieHeader(GetSetCookies(login));
+        async Task<HttpResponseMessage> Save(object body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put,path){Content=JsonContent.Create(body)};
+            request.Headers.Add("Cookie",cookie);
+            return await client.SendAsync(request);
+        }
+        using var result = await Save(new { bio = "  Gosto de cinema.  ", photoRgb = new byte[192 * 192 * 3] });
+        result.StatusCode.Should().Be(HttpStatusCode.OK);
+        var person = (await result.Content.ReadFromJsonAsync<ProfileIdentity>())!;
+        person.Bio.Should().Be("Gosto de cinema.");
+        using var image = await client.GetAsync(person.AvatarUrl);
+        image.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+        (await image.Content.ReadAsByteArrayAsync()).Take(8).Should().Equal(new byte[]{137,80,78,71,13,10,26,10});
+        (await Save(new { bio = new string('a',161) })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Save(new { bio = "inválida", photoRgb = new byte[3] })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var profile = await client.GetFromJsonAsync<SocialProfile>($"/api/profiles/{person.Id}");
+        profile!.Person.Should().Be(person);
+        (await Save(new { bio = "", removePhoto = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync(person.AvatarUrl)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task ScreenRules_SeparateVisibilityFromAccess_AndDoNotChangeOtherAccounts()
     {
         await using var factory = CreateFactory();
