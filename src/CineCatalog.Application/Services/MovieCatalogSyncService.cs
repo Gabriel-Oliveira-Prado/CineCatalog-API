@@ -39,33 +39,36 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
         _policy = policy;
     }
 
-    public async Task<List<MovieResponse>> SearchWithFallbackAsync(string searchTerm)
+    public async Task<int[]> RefreshSearchAsync(string searchTerm)
     {
-        if (string.IsNullOrWhiteSpace(searchTerm))
+        var key = MovieSearch.TitleKey(searchTerm);
+        if (key.Length == 0) return Array.Empty<int>();
+
+        IReadOnlyList<ExternalMovieReference> results;
+        try
         {
-            return new List<MovieResponse>();
+            results = await _externalCatalog.SearchAsync(searchTerm);
+        }
+        catch (ExternalCatalogUnavailableException)
+        {
+            // Uma falha no provedor não deve impedir a consulta ao catálogo local.
+            return Array.Empty<int>();
         }
 
-        var (localMovies, totalCount) = await _movieRepository.GetFilteredAndPaginatedAsync(
-            searchTerm, null, null, null, null, null, 1, 50, "Title", false);
-
-        if (totalCount >= _policy.MinimumLocalResults)
-        {
-            return localMovies.Select(EntityMapper.ToResponse).ToList();
-        }
-
-        var references = (await _externalCatalog.SearchAsync(searchTerm))
+        // A quantidade já cadastrada não indica se uma franquia está completa.
+        var ranked = results.DistinctBy(item => item.Id)
+            .Select(item => (Item: item, Score: MovieSearch.Score(item, key)))
+            .Where(hit => hit.Score > 0)
+            .OrderByDescending(hit => hit.Score)
+            .ThenBy(hit => string.IsNullOrEmpty(hit.Item.PosterUrl))
             .Take(_policy.MaximumSearchImports)
             .ToList();
-        var importedMovies = await ImportMoviesAsync(references);
-        var mergedMovies = localMovies.ToList();
+        if (ranked.Count == 0) return Array.Empty<int>();
 
-        foreach (var movie in importedMovies.Where(movie => mergedMovies.All(local => local.Id != movie.Id)))
-        {
-            mergedMovies.Add(movie);
-        }
-
-        return mergedMovies.Select(EntityMapper.ToResponse).ToList();
+        var movies = await ImportMoviesAsync(ranked.Select(hit => hit.Item).ToList());
+        return ranked.Select(hit => hit.Item.Id)
+            .Where(id => movies.Any(movie => movie.ExternalCatalogId == id))
+            .ToArray();
     }
 
     public async Task<List<MovieResponse>> GetTrendingMoviesAsync()
@@ -119,46 +122,66 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
             ReferenceEquals(catalog, storedCatalog) ? "Último registro do catálogo" : "JustWatch via TMDB");
     }
 
+    private static readonly SemaphoreSlim ImportLock = new(1, 1);
+
+    private static Movie? Match(IReadOnlyList<Movie> movies, ExternalMovieReference reference) =>
+        movies.FirstOrDefault(movie => movie.ExternalCatalogId == reference.Id)
+        ?? movies.FirstOrDefault(movie => !movie.ExternalCatalogId.HasValue &&
+            movie.Title.Equals(reference.Title, StringComparison.OrdinalIgnoreCase));
+
     private async Task<List<Movie>> ImportMoviesAsync(IReadOnlyList<ExternalMovieReference> references)
     {
-        var importedMovies = new List<Movie>();
-        var missingReferences = new List<ExternalMovieReference>();
+        if (references.Count == 0) return new List<Movie>();
+        var candidates = await _movieRepository.GetImportCandidatesAsync(references);
+        var missing = references.Where(item => Match(candidates, item) is null).ToList();
+        if (missing.Count == 0 && candidates.All(movie => movie.ExternalCatalogId.HasValue))
+            return references.Select(item => Match(candidates, item)!).ToList();
 
-        foreach (var reference in references)
-        {
-            var existingMovie = await _movieRepository.GetByExternalCatalogIdAsync(reference.Id)
-                ?? await _movieRepository.GetByTitleAsync(reference.Title);
-
-            if (existingMovie is null)
-            {
-                missingReferences.Add(reference);
-                continue;
-            }
-
-            if (!existingMovie.ExternalCatalogId.HasValue)
-            {
-                existingMovie.AssociateExternalCatalog(reference.Id, reference.PosterUrl, _clock.UtcNow);
-                await _unitOfWork.SaveChangesAsync();
-            }
-
-            importedMovies.Add(existingMovie);
-        }
-
-        var details = await Task.WhenAll(missingReferences.Select(async reference =>
+        var details = await Task.WhenAll(missing.Select(async reference =>
         {
             try
             {
                 return await _externalCatalog.GetDetailsAsync(reference.Id);
             }
-            catch (Exception)
+            catch (ExternalCatalogUnavailableException)
             {
                 return null;
             }
         }));
 
-        var genreCache = new Dictionary<string, Genre>(StringComparer.OrdinalIgnoreCase);
-        foreach (var detail in details.Where(detail => detail is not null).Cast<ExternalMovieDetails>())
+        // Pesquisas consecutivas podem descobrir o mesmo filme. Não bloquear o acesso à rede.
+        await ImportLock.WaitAsync();
+        try
         {
+            return await SaveImportsAsync(references, details.OfType<ExternalMovieDetails>());
+        }
+        finally
+        {
+            ImportLock.Release();
+        }
+    }
+
+    private async Task<List<Movie>> SaveImportsAsync(
+        IReadOnlyList<ExternalMovieReference> references, IEnumerable<ExternalMovieDetails> details)
+    {
+        var candidates = await _movieRepository.GetImportCandidatesAsync(references);
+        var importedMovies = new List<Movie>();
+        foreach (var reference in references)
+        {
+            var existingMovie = Match(candidates, reference);
+            if (existingMovie is null) continue;
+            if (!existingMovie.ExternalCatalogId.HasValue)
+            {
+                existingMovie.AssociateExternalCatalog(reference.Id, reference.PosterUrl, _clock.UtcNow);
+                await _unitOfWork.SaveChangesAsync();
+            }
+            importedMovies.Add(existingMovie);
+        }
+
+        var genreCache = new Dictionary<string, Genre>(StringComparer.OrdinalIgnoreCase);
+        foreach (var detail in details)
+        {
+            if (importedMovies.Any(movie => movie.ExternalCatalogId == detail.Id)) continue;
             var prepared = await PrepareExternalMovieAsync(detail, genreCache);
             if (prepared is null)
             {

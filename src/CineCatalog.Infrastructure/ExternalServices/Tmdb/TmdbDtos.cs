@@ -5,12 +5,24 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb.Contracts
 {
     public class TmdbSearchResponse
     {
+        [JsonProperty("total_pages")]
+        public int TotalPages { get; set; }
+
         [JsonProperty("results")]
         public List<TmdbSearchResult> Results { get; set; } = new List<TmdbSearchResult>();
     }
 
     public class TmdbSearchResult
     {
+        [JsonProperty("original_title")]
+        public string? OriginalTitle { get; set; }
+
+        [JsonProperty("popularity")]
+        public double Popularity { get; set; }
+
+        [JsonProperty("vote_count")]
+        public int VoteCount { get; set; }
+
         [JsonProperty("id")]
         public int Id { get; set; }
 
@@ -32,6 +44,15 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb.Contracts
 
     public class TmdbMovieDetails
     {
+        [JsonProperty("credits")]
+        public TmdbCredits Credits { get; set; } = new();
+
+        [JsonProperty("videos")]
+        public TmdbVideosResponse Videos { get; set; } = new();
+
+        [JsonProperty("release_dates")]
+        public TmdbReleaseDatesResponse ReleaseDates { get; set; } = new();
+
         [JsonProperty("id")]
         public int Id { get; set; }
 

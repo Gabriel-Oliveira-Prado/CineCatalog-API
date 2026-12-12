@@ -288,7 +288,32 @@ public sealed class DomainPersistenceTests
         excluded.TotalCount.Should().Be(0);
     }
 
-    private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie")
+    [Theory]
+    [InlineData("homem aranha", null)]
+    [InlineData("homem ara", "relevance")]
+    [InlineData("Homem-Aranha", "relevance")]
+    public async Task Busca_prioriza_original_e_continuacoes_antes_da_paginacao(string term, string? sort)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var genre = Genre.Create(Guid.NewGuid(), "Aventura");
+        var titles = new[] { "Homem-Aranha 2: Bastidores", "O Espetacular Homem-Aranha", "Homem-Aranha 3",
+            "Homem-Aranha 2", "Homem-Aranha" };
+        db.Movies.AddRange(titles.Select(title => CreateMovie(Guid.NewGuid(), DateTime.UtcNow, title, genre)));
+        await db.SaveChangesAsync();
+        var repository = new MovieRepository(db);
+        var first = await repository.GetFilteredAndPaginatedAsync(term, "Aventura", null, null, null, null, 1, 3, sort, true);
+        first.TotalCount.Should().Be(5);
+        first.Movies.Select(m => m.Title).Should().Equal("Homem-Aranha", "Homem-Aranha 2", "Homem-Aranha 3");
+        first.Movies.Should().OnlyContain(m => m.Genres.Count == 1);
+        var manual = await repository.GetFilteredAndPaginatedAsync(term, null, null, null, null, null, 1, 1, "title", true);
+        manual.Movies.Single().Title.Should().Be("O Espetacular Homem-Aranha");
+    }
+
+    private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie", Genre? genre = null)
     {
         var metadata = MovieMetadata.ForManual(
             title,
@@ -307,7 +332,7 @@ public sealed class DomainPersistenceTests
         return Movie.CreateManual(
             id,
             metadata,
-            new[] { Genre.Create(Guid.NewGuid(), "Concurrency") },
+            new[] { genre ?? Genre.Create(Guid.NewGuid(), "Concurrency") },
             StreamingCatalog.Empty,
             now);
     }

@@ -23,11 +23,8 @@ public sealed class MovieCatalogSyncServiceTests
     {
         _clock.SetupGet(clock => clock.UtcNow).Returns(Now);
         _movieRepository
-            .Setup(repository => repository.GetByExternalCatalogIdAsync(It.IsAny<int>()))
-            .ReturnsAsync((Movie?)null);
-        _movieRepository
-            .Setup(repository => repository.GetByTitleAsync(It.IsAny<string>()))
-            .ReturnsAsync((Movie?)null);
+            .Setup(repository => repository.GetImportCandidatesAsync(It.IsAny<IReadOnlyList<ExternalMovieReference>>()))
+            .ReturnsAsync(Array.Empty<Movie>());
         _genreRepository
             .Setup(repository => repository.GetByNameAsync(It.IsAny<string>()))
             .ReturnsAsync((Genre?)null);
@@ -39,6 +36,52 @@ public sealed class MovieCatalogSyncServiceTests
             _unitOfWork.Object,
             _clock.Object,
             new CatalogSyncPolicy());
+    }
+
+    [Fact]
+    public void Busca_combina_titulo_com_fama_sem_dar_prioridade_a_bastidores()
+    {
+        var original = new ExternalMovieReference(1, "Homem-Aranha", null, 40, 15000, "Spider-Man");
+        var sequel = new ExternalMovieReference(2, "Homem-Aranha 2", null, 32, 13000);
+        var special = new ExternalMovieReference(3, "Homem-Aranha: Making of", null, 1.1, 20);
+        var popular = new ExternalMovieReference(4, "O Espetacular Homem-Aranha", null, 35, 13500);
+        var unrelated = new ExternalMovieReference(5, "Outro título", null, 999, 50000);
+        var results = new[] { special, popular, unrelated, sequel, original };
+        results.OrderByDescending(item => MovieSearch.Score(item, "homemaranha"))
+            .Select(item => item.Id).Should().Equal(1, 2, 4, 3, 5);
+        MovieSearch.Score(original, "spiderman").Should().BePositive();
+        var dubbed = original with { Title = "Toy Story: Um Mundo de Aventuras", OriginalTitle = "Toy Story" };
+        MovieSearch.Score(dubbed, "toystory").Should().BeGreaterThan(
+            MovieSearch.Score(sequel with { Title = "Toy Story 2" }, "toystory"));
+        MovieSearch.TitleKey("Missão: Impossível").Should().Be("missaoimpossivel");
+    }
+
+    [Fact]
+    public async Task Busca_importa_continuacao_mesmo_apos_o_limite_e_sem_duplicar_referencias()
+    {
+        var sequel = CreateDetails(99, "Filme 3", Array.Empty<string>());
+        var reference = new ExternalMovieReference(sequel.Id, sequel.Title, sequel.PosterUrl);
+        var results = Enumerable.Range(1, 22).Select(id =>
+            new ExternalMovieReference(id, $"Filme: bastidores {id}", sequel.PosterUrl))
+            .Append(reference).Append(reference).ToArray();
+        _externalCatalog.Setup(catalog => catalog.SearchAsync("filme")).ReturnsAsync(results);
+        _externalCatalog.Setup(catalog => catalog.GetDetailsAsync(sequel.Id)).ReturnsAsync(sequel);
+
+        var highlights = await _service.RefreshSearchAsync("filme");
+
+        highlights.Should().Equal(sequel.Id);
+        _externalCatalog.Verify(catalog => catalog.GetDetailsAsync(sequel.Id), Times.Once);
+        _externalCatalog.Verify(catalog => catalog.GetDetailsAsync(It.IsAny<int>()), Times.Exactly(20));
+        _movieRepository.Verify(repository => repository.AddAsync(It.Is<Movie>(m => m.Title == sequel.Title)), Times.Once);
+    }
+
+    [Fact]
+    public async Task Busca_sem_provedor_deixa_o_catalogo_local_disponivel()
+    {
+        _externalCatalog.Setup(catalog => catalog.SearchAsync("filme"))
+            .ThrowsAsync(new CineCatalog_API.Application.Exceptions.ExternalCatalogUnavailableException("Indisponível"));
+        (await _service.RefreshSearchAsync("filme")).Should().BeEmpty();
+        _movieRepository.Verify(repository => repository.AddAsync(It.IsAny<Movie>()), Times.Never);
     }
 
     [Fact]

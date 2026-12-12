@@ -104,7 +104,7 @@ namespace CineCatalog_API.Application.DTOs
             set => _pageSize = Math.Clamp(value, MinPageSize, MaxPageSize);
         }
 
-        public string? SortBy { get; set; } = "Title";
+        public string? SortBy { get; set; }
         public bool IsDescending { get; set; } = false;
     }
 }

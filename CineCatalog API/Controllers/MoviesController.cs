@@ -6,6 +6,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Interfaces;
@@ -46,15 +47,24 @@ namespace CineCatalog_API.Controllers
         [HttpGet]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(PagedResult<MovieResponse>))]
-        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams)
+        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams, [FromServices] IMemoryCache cache)
         {
+            int[]? highlights = null;
             if (!string.IsNullOrWhiteSpace(queryParams.Search))
             {
-                await _movieCatalogSyncService.SearchWithFallbackAsync(queryParams.Search);
+                var term = string.Join(' ', queryParams.Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                queryParams.Search = term;
+                // Guarda apenas IDs públicos, nunca a página ou as avaliações de um usuário.
+                var key = ("catalog-search", term.ToLowerInvariant());
+                if (!cache.TryGetValue(key, out highlights))
+                {
+                    highlights = await _movieCatalogSyncService.RefreshSearchAsync(term);
+                    if (highlights.Length > 0) cache.Set(key, highlights, TimeSpan.FromMinutes(10));
+                }
             }
 
             var userId = TryGetCurrentUserId();
-            var result = await _movieService.GetFilteredAndPaginatedAsync(queryParams, userId);
+            var result = await _movieService.GetFilteredAndPaginatedAsync(queryParams, userId, highlights);
             return Ok(result);
         }
 

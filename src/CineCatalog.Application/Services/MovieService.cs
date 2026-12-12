@@ -53,7 +53,8 @@ public sealed class MovieService : IMovieService
 
     public async Task<PagedResult<MovieResponse>> GetFilteredAndPaginatedAsync(
         MovieQueryParameters queryParams,
-        Guid? userId = null)
+        Guid? userId = null,
+        int[]? highlights = null)
     {
         var (movies, totalCount) = await _movieRepository.GetFilteredAndPaginatedAsync(
             queryParams.Search,
@@ -65,7 +66,8 @@ public sealed class MovieService : IMovieService
             queryParams.PageNumber,
             queryParams.PageSize,
             queryParams.SortBy,
-            queryParams.IsDescending);
+            queryParams.IsDescending,
+            highlights);
 
         var responses = movies.Select(EntityMapper.ToResponse).ToList();
         if (userId.HasValue && responses.Count > 0)

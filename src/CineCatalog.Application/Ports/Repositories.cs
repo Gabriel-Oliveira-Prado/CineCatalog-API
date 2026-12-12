@@ -19,9 +19,9 @@ public interface IMovieRepository
         int pageNumber,
         int pageSize,
         string? sortBy,
-        bool isDescending);
-    Task<Movie?> GetByExternalCatalogIdAsync(int externalCatalogId);
-    Task<Movie?> GetByTitleAsync(string title);
+        bool isDescending,
+        int[]? highlights = null);
+    Task<IReadOnlyList<Movie>> GetImportCandidatesAsync(IReadOnlyList<ExternalMovieReference> references);
     Task AddAsync(Movie movie);
     void Remove(Movie movie);
 }

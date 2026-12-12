@@ -1,3 +1,4 @@
+using CineCatalog_API.Application.Models;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
@@ -35,30 +36,52 @@ public sealed class MovieRepository : IMovieRepository
         int pageNumber,
         int pageSize,
         string? sortBy,
-        bool isDescending)
+        bool isDescending,
+        int[]? highlights = null)
     {
         var query = _context.Movies
             .AsNoTracking()
             .Include(movie => movie.Genres)
             .AsQueryable();
 
+        var sort = sortBy?.Trim().ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(search))
         {
+            if (string.IsNullOrEmpty(sort)) sort = "relevance";
             var normalizedSearch = search.Trim().ToLowerInvariant();
-            // Ignora a pontuação de títulos compostos sem alterar o texto exibido.
-            // O mesmo filtro é usado antes da importação e antes de paginar o catálogo.
-            var title = string.Concat(normalizedSearch.Where(c =>
-                !char.IsWhiteSpace(c) && c is not ('-' or '–' or '—' or ':' or '.')));
+            var title = MovieSearch.TitleKey(normalizedSearch);
+            var term = title.Length > 0 ? title : normalizedSearch;
             var sqlServer = _context.Database.IsSqlServer();
-            query = query.Where(movie =>
-                (title.Length == 0
-                    ? movie.Title.ToLower().Contains(normalizedSearch)
+            var featuredIds = highlights ?? Array.Empty<int>();
+            var hits = query.Select(movie => new
+            {
+                Movie = movie,
+                Key = title.Length == 0 ? movie.Title.ToLower()
                     : (sqlServer ? EF.Functions.Collate(movie.Title, "Latin1_General_100_CI_AI") : movie.Title.ToLower())
                         .Replace(" ", "").Replace("-", "").Replace("–", "").Replace("—", "")
-                        .Replace(":", "").Replace(".", "").Contains(title))
-                || movie.Director.ToLower().Contains(normalizedSearch)
-                || movie.Description.ToLower().Contains(normalizedSearch)
-                || movie.Synopsis.ToLower().Contains(normalizedSearch));
+                        .Replace(":", "").Replace(".", "")
+            }).Where(hit => hit.Key.Contains(term)
+                || (hit.Movie.ExternalCatalogId.HasValue && featuredIds.Contains(hit.Movie.ExternalCatalogId.Value))
+                || hit.Movie.Director.ToLower().Contains(normalizedSearch)
+                || hit.Movie.Description.ToLower().Contains(normalizedSearch)
+                || hit.Movie.Synopsis.ToLower().Contains(normalizedSearch));
+
+            if (sort == "relevance")
+            {
+                // Aplica a ordem dos destaques por parâmetros SQL antes de paginar.
+                // Sem provedor ainda há desempate local pelo título, ano e ID.
+                var ordered = hits.OrderByDescending(hit => hit.Key == term);
+                foreach (var id in featuredIds)
+                    ordered = ordered.ThenByDescending(hit => hit.Movie.ExternalCatalogId == id);
+                hits = ordered.ThenByDescending(hit => hit.Key.Contains(term))
+                    .ThenByDescending(hit => hit.Key.StartsWith(term))
+                    .ThenBy(hit => hit.Movie.ReleaseYear == 0)
+                    .ThenBy(hit => hit.Key.Length)
+                    .ThenBy(hit => hit.Movie.ReleaseYear)
+                    .ThenBy(hit => hit.Movie.Title)
+                    .ThenBy(hit => hit.Movie.Id);
+            }
+            query = hits.Select(hit => hit.Movie);
         }
 
         if (!string.IsNullOrWhiteSpace(genre))
@@ -89,8 +112,9 @@ public sealed class MovieRepository : IMovieRepository
         }
 
         var totalCount = await query.CountAsync();
-        query = sortBy?.ToLowerInvariant() switch
+        query = sort switch
         {
+            "relevance" when !string.IsNullOrWhiteSpace(search) => query,
             "title" => isDescending
                 ? query.OrderByDescending(movie => movie.Title).ThenBy(movie => movie.Id)
                 : query.OrderBy(movie => movie.Title).ThenBy(movie => movie.Id),
@@ -117,18 +141,16 @@ public sealed class MovieRepository : IMovieRepository
         return (movies, totalCount);
     }
 
-    public async Task<Movie?> GetByExternalCatalogIdAsync(int externalCatalogId)
+    public async Task<IReadOnlyList<Movie>> GetImportCandidatesAsync(IReadOnlyList<ExternalMovieReference> references)
     {
+        var ids = references.Select(item => item.Id).ToArray();
+        var titles = references.Select(item => item.Title.ToLowerInvariant()).ToArray();
         return await _context.Movies
             .Include(movie => movie.Genres)
-            .FirstOrDefaultAsync(movie => movie.ExternalCatalogId == externalCatalogId);
-    }
-
-    public async Task<Movie?> GetByTitleAsync(string title)
-    {
-        return await _context.Movies
-            .Include(movie => movie.Genres)
-            .FirstOrDefaultAsync(movie => movie.Title.ToLower() == title.ToLower());
+            .Where(movie => movie.ExternalCatalogId.HasValue
+                ? ids.Contains(movie.ExternalCatalogId.Value)
+                : titles.Contains(movie.Title.ToLower()))
+            .ToListAsync();
     }
 
     public async Task AddAsync(Movie movie) => await _context.Movies.AddAsync(movie);

@@ -3,7 +3,10 @@ namespace CineCatalog_API.Application.Ports;
 public sealed record ExternalMovieReference(
     int Id,
     string Title,
-    string? PosterUrl);
+    string? PosterUrl,
+    double Popularity = 0,
+    int VoteCount = 0,
+    string? OriginalTitle = null);
 
 public sealed record ExternalMovieDetails(
     int Id,

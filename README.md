@@ -13,7 +13,7 @@
 
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
-**Perfis sociais:** `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` permite consultar nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas configurações (`PUT /api/Auth/me`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
+**Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
 
 ### Kafka opcional, sem chat
 
@@ -141,7 +141,7 @@ As propriedades das entidades possuem setters privados. Os serviços de aplicaç
 
 - catálogo paginado com busca por texto, filtros de gênero, diretor, ano, nota média e duração;
 - ordenação por título, ano, duração, média ou data de criação;
-- importação local-first: uma busca com poucos resultados locais consulta o catálogo externo e persiste filmes válidos;
+- pesquisa por relevância: combina o acervo local com filmes do catálogo externo, inclusive continuações;
 - lista de filmes em alta obtida e importada pelo adaptador externo;
 - consulta de disponibilidade de streaming por região, persistindo o catálogo normalizado quando aplicável;
 - CRUD autenticado de filmes e gêneros;
@@ -211,7 +211,7 @@ Parâmetros de `GET /api/Movies`:
 
 | Parâmetro | Tipo | Comportamento |
 |---|---|---|
-| `Search` | `string` | Busca em título, descrição e sinopse; também pode acionar enriquecimento externo |
+| `Search` | `string` | Busca em título, diretor, descrição e sinopse. Aceita parte do título e ignora espaços e hífens; o provedor também oferece o título original. |
 | `Genre` | `string` | Nome exato do gênero, sem diferenciar maiúsculas/minúsculas |
 | `Director` | `string` | Trecho do nome do diretor |
 | `ReleaseYear` | `int` | Ano exato |
@@ -219,7 +219,7 @@ Parâmetros de `GET /api/Movies`:
 | `MinDuration` | `int` | Duração mínima em minutos |
 | `PageNumber` | `int` | Página; padrão `1` |
 | `PageSize` | `int` | Itens por página; padrão `10`, máximo `50` |
-| `SortBy` | `string` | `Title`, `ReleaseYear`, `DurationMinutes`, `AverageRating` ou `CreatedAt` |
+| `SortBy` | `string` | `Relevance` (padrão com busca), `Title` (padrão sem busca), `ReleaseYear`, `DurationMinutes`, `AverageRating` ou `CreatedAt` |
 | `IsDescending` | `bool` | Ordem descendente; padrão `false` |
 
 ### Genres — `/api/Genres`
@@ -244,7 +244,9 @@ Parâmetros de `GET /api/Movies`:
 
 `IExternalMovieCatalog`, definido na Application, expõe busca, tendências, detalhes e streaming em modelos neutros. `TmdbClient`, na Infrastructure, implementa essa porta e mantém os DTOs `snake_case`, URLs e regras específicas do provedor fora do núcleo.
 
-Na busca textual, a aplicação consulta primeiro o SQL Server. Se houver menos de 5 resultados locais, importa no máximo 10 referências externas. A consulta de tendências importa no máximo 12. Itens externos inválidos são ignorados individualmente para que uma entrada ruim não invalide a resposta inteira.
+Na busca textual, a aplicação consulta até duas páginas do TMDB e seleciona até 20 referências distintas, mesmo quando já há vários filmes no banco. A ordem de relevância favorece o título exato e pondera popularidade, volume de votos e correspondência do título, com bônus para sequências numeradas. A nota média não mede popularidade. O SQL aplica filtros e ordenação antes da paginação. Se o provedor falhar, a pesquisa continua no catálogo local.
+
+O servidor reutiliza os IDs públicos ordenados por até 10 minutos por termo, sem guardar a página personalizada. Tendências importam até 12 filmes. A ficha externa inclui créditos, vídeos e classificações na mesma requisição, com consulta adicional para trailer em inglês quando necessário.
 
 O pipeline HTTP do TMDb usa:
 

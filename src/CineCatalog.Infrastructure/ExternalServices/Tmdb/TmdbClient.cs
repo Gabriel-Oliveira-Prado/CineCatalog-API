@@ -47,12 +47,25 @@ public sealed class TmdbClient : IExternalMovieCatalog
 
         try
         {
-            var response = await GetJsonAsync<TmdbSearchResponse>(BuildUrl("search/movie", new Dictionary<string, string>
+            var parameters = new Dictionary<string, string> { ["query"] = query, ["language"] = "pt-BR" };
+            var first = await GetJsonAsync<TmdbSearchResponse>(BuildUrl("search/movie", parameters));
+            if (first is null) return Array.Empty<ExternalMovieReference>();
+
+            // Busca mais candidatos antes do corte por relevância, sem percorrer páginas ilimitadas.
+            if (first.TotalPages > 1 && query.Length >= 3)
             {
-                ["query"] = query,
-                ["language"] = "pt-BR"
-            }));
-            return ToReferences(response?.Results);
+                parameters["page"] = "2";
+                try
+                {
+                    var second = await GetJsonAsync<TmdbSearchResponse>(BuildUrl("search/movie", parameters));
+                    if (second is not null) first.Results.AddRange(second.Results);
+                }
+                catch (Exception exception) when (IsExternalApiFailure(exception))
+                {
+                    // A primeira página ainda é útil se a complementar falhar.
+                }
+            }
+            return ToReferences(first.Results);
         }
         catch (Exception exception) when (IsExternalApiFailure(exception))
         {
@@ -84,19 +97,13 @@ public sealed class TmdbClient : IExternalMovieCatalog
     {
         try
         {
-            var detailsTask = GetMovieDetailsAsync(externalMovieId);
-            var creditsTask = GetCreditsAsync(externalMovieId);
-            var trailerTask = GetTrailerUrlAsync(externalMovieId);
-            var certificationTask = GetReleaseDateCertificationAsync(externalMovieId);
-            await Task.WhenAll(detailsTask, creditsTask, trailerTask, certificationTask);
-
-            var details = await detailsTask;
+            var details = await GetMovieDetailsAsync(externalMovieId);
             if (details is null)
             {
                 return null;
             }
 
-            var credits = await creditsTask;
+            var credits = details.Credits;
             var director = credits.Crew.FirstOrDefault(member =>
                 member.Job.Equals("Director", StringComparison.OrdinalIgnoreCase))?.Name ?? "Desconhecido";
             var cast = string.Join(", ", credits.Cast.Take(5).Select(member => member.Name));
@@ -118,12 +125,12 @@ public sealed class TmdbClient : IExternalMovieCatalog
                 details.Runtime ?? 0,
                 BuildImageUrl(details.PosterPath, _settings.ImageBaseUrl) ?? string.Empty,
                 BuildImageUrl(details.BackdropPath, "https://image.tmdb.org/t/p/w1280"),
-                await trailerTask ?? string.Empty,
+                await GetTrailerUrlAsync(externalMovieId, details.Videos) ?? string.Empty,
                 director,
                 cast,
                 description,
                 synopsis,
-                await certificationTask,
+                GetCertification(details.ReleaseDates),
                 genreNames);
         }
         catch (Exception exception) when (IsExternalApiFailure(exception))
@@ -172,7 +179,8 @@ public sealed class TmdbClient : IExternalMovieCatalog
     {
         return await GetJsonAsync<TmdbMovieDetails>(BuildUrl($"movie/{id}", new Dictionary<string, string>
         {
-            ["language"] = "pt-BR"
+            ["language"] = "pt-BR",
+            ["append_to_response"] = "credits,videos,release_dates"
         }));
     }
 
@@ -191,17 +199,15 @@ public sealed class TmdbClient : IExternalMovieCatalog
         })) ?? new TmdbCredits();
     }
 
-    private async Task<string?> GetTrailerUrlAsync(int id)
+    private async Task<string?> GetTrailerUrlAsync(int id, TmdbVideosResponse videos)
     {
         try
         {
-            var query = new Dictionary<string, string> { ["language"] = "pt-BR" };
-            var response = await GetJsonAsync<TmdbVideosResponse>(BuildUrl($"movie/{id}/videos", query));
-            var trailer = FindTrailer(response?.Results);
+            var trailer = FindTrailer(videos.Results);
             if (trailer is null)
             {
-                query["language"] = "en-US";
-                response = await GetJsonAsync<TmdbVideosResponse>(BuildUrl($"movie/{id}/videos", query));
+                var query = new Dictionary<string, string> { ["language"] = "en-US" };
+                var response = await GetJsonAsync<TmdbVideosResponse>(BuildUrl($"movie/{id}/videos", query));
                 trailer = FindTrailer(response?.Results);
             }
 
@@ -213,24 +219,12 @@ public sealed class TmdbClient : IExternalMovieCatalog
         }
     }
 
-    private async Task<string> GetReleaseDateCertificationAsync(int id)
+    private static string GetCertification(TmdbReleaseDatesResponse response)
     {
-        try
-        {
-            var response = await GetJsonAsync<TmdbReleaseDatesResponse>(BuildUrl($"movie/{id}/release_dates"));
-            var certification = FindCertification(response, "BR");
-            if (!string.IsNullOrWhiteSpace(certification))
-            {
-                return certification;
-            }
-
-            certification = FindCertification(response, "US");
-            return string.IsNullOrWhiteSpace(certification) ? "Livre" : MapUsCertificationToBr(certification);
-        }
-        catch (Exception exception) when (IsExternalApiFailure(exception))
-        {
-            return "Livre";
-        }
+        var certification = FindCertification(response, "BR");
+        if (!string.IsNullOrWhiteSpace(certification)) return certification;
+        certification = FindCertification(response, "US");
+        return string.IsNullOrWhiteSpace(certification) ? "Livre" : MapUsCertificationToBr(certification);
     }
 
     private async Task<T?> GetJsonAsync<T>(string url)
@@ -258,7 +252,10 @@ public sealed class TmdbClient : IExternalMovieCatalog
             .Select(result => new ExternalMovieReference(
                 result.Id,
                 result.Title,
-                BuildImageUrl(result.PosterPath, _settings.ImageBaseUrl)))
+                BuildImageUrl(result.PosterPath, _settings.ImageBaseUrl),
+                result.Popularity,
+                result.VoteCount,
+                result.OriginalTitle))
             .ToList();
     }
 

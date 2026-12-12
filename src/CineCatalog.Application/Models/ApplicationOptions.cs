@@ -7,8 +7,7 @@ public sealed class AuthSessionOptions
 
 public sealed class CatalogSyncPolicy
 {
-    public int MinimumLocalResults { get; init; } = 5;
-    public int MaximumSearchImports { get; init; } = 10;
+    public int MaximumSearchImports { get; init; } = 20;
     public int MaximumTrendingImports { get; init; } = 12;
     public string DefaultWatchRegion { get; init; } = "BR";
 }

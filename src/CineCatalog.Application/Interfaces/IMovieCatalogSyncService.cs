@@ -7,7 +7,7 @@ namespace CineCatalog_API.Application.Interfaces
 {
     public interface IMovieCatalogSyncService
     {
-        Task<List<MovieResponse>> SearchWithFallbackAsync(string searchTerm);
+        Task<int[]> RefreshSearchAsync(string searchTerm);
         Task<StreamingAvailabilityResponse> GetStreamingAvailabilityAsync(Guid movieId);
         Task<List<MovieResponse>> GetTrendingMoviesAsync();
     }

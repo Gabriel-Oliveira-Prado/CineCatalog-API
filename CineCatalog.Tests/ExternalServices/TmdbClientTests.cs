@@ -21,6 +21,9 @@ public sealed class TmdbClientTests
                 {
                   "id": 42,
                   "title": "Filme de teste",
+                  "original_title": "Test Movie",
+                  "popularity": 42.5,
+                  "vote_count": 300,
                   "release_date": "2026-01-02",
                   "poster_path": "/poster.jpg",
                   "backdrop_path": "/backdrop.jpg",
@@ -38,7 +41,43 @@ public sealed class TmdbClientTests
         result.Should().ContainSingle();
         result[0].Id.Should().Be(42);
         result[0].Title.Should().Be("Filme de teste");
+        result[0].OriginalTitle.Should().Be("Test Movie");
+        result[0].VoteCount.Should().Be(300);
+        result[0].Popularity.Should().Be(42.5);
         result[0].PosterUrl.Should().Be("https://image.tmdb.org/t/p/w500/poster.jpg");
+    }
+
+    [Fact]
+    public async Task SearchAsync_Consulta_no_maximo_duas_paginas()
+    {
+        var handler = new StubHttpMessageHandler((request, _) => Task.FromResult(JsonResponse(
+            request.RequestUri!.Query.Contains("page=2")
+                ? """{"total_pages":4,"results":[{"id":3,"title":"Filme 3"}]}"""
+                : """{"total_pages":4,"results":[{"id":1,"title":"Filme"}]}""")));
+        using var provider = CreateProvider(handler);
+        var result = await provider.GetRequiredService<IExternalMovieCatalog>().SearchAsync("filme");
+        result.Select(m => m.Id).Should().Equal(1, 3);
+        handler.RequestCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Detalhes_incluem_creditos_classificacao_e_trailer_em_uma_consulta()
+    {
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            Uri.UnescapeDataString(request.RequestUri!.Query).Should().Contain("append_to_response=credits,videos,release_dates");
+            return Task.FromResult(JsonResponse("""
+                {"id":3,"title":"Filme 3","credits":{"crew":[{"job":"Director","name":"Diretora"}]},
+                 "videos":{"results":[{"site":"YouTube","type":"Trailer","key":"videoTeste"}]},
+                 "release_dates":{"results":[{"iso_3166_1":"BR","release_dates":[{"certification":"14"}]}]}}
+                """));
+        });
+        using var provider = CreateProvider(handler);
+        var movie = await provider.GetRequiredService<IExternalMovieCatalog>().GetDetailsAsync(3);
+        movie!.Director.Should().Be("Diretora");
+        movie.TrailerUrl.Should().EndWith("videoTeste");
+        movie.Certification.Should().Be("14");
+        handler.RequestCount.Should().Be(1);
     }
 
     [Fact]
