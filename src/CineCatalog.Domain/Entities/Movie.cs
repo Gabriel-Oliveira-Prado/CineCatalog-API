@@ -127,7 +127,7 @@ public sealed class Movie
         UpdatedAt = now;
     }
 
-    public Review AddReview(Guid reviewId, Guid userId, ReviewScore score, string? comment, DateTime now)
+    public Review AddReview(Guid reviewId, Guid userId, ReviewScore score, string? comment, DateTime now, bool hasSpoiler = false)
     {
         EnsureUtc(now);
         EnsureReviewScore(score);
@@ -136,19 +136,19 @@ public sealed class Movie
             throw new DuplicateReviewException();
         }
 
-        var review = Review.Create(reviewId, Id, userId, score, comment, now);
+        var review = Review.Create(reviewId, Id, userId, score, comment, now, hasSpoiler);
         _reviews.Add(review);
         RecalculateRating();
         UpdatedAt = now;
         return review;
     }
 
-    public Review EditReview(Guid reviewId, Guid actorId, ReviewScore score, string? comment, DateTime now)
+    public Review EditReview(Guid reviewId, Guid actorId, ReviewScore score, string? comment, DateTime now, bool? hasSpoiler = null)
     {
         EnsureUtc(now);
         EnsureReviewScore(score);
         var review = FindReview(reviewId);
-        review.Edit(actorId, score, comment, now);
+        review.Edit(actorId, score, comment, now, hasSpoiler);
         RecalculateRating();
         UpdatedAt = now;
         return review;

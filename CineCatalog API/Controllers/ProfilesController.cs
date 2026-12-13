@@ -54,7 +54,7 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
         [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
-        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars);
+        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars, own: true);
         return result is null ? Unauthorized() : Ok(result);
     }
 

@@ -16,6 +16,7 @@ public sealed class Review
     public Guid UserId { get; private set; }
     public ReviewScore Rating { get; private set; } = null!;
     public string Comment { get; private set; } = string.Empty;
+    public bool HasSpoiler { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? UpdatedAt { get; private set; }
 
@@ -28,7 +29,7 @@ public sealed class Review
         Guid userId,
         ReviewScore rating,
         string? comment,
-        DateTime now)
+        DateTime now, bool hasSpoiler)
     {
         if (id == Guid.Empty || movieId == Guid.Empty || userId == Guid.Empty)
         {
@@ -46,11 +47,12 @@ public sealed class Review
             UserId = userId,
             Rating = rating,
             Comment = normalizedComment,
+            HasSpoiler = hasSpoiler && normalizedComment.Length > 0,
             CreatedAt = now
         };
     }
 
-    internal void Edit(Guid actorId, ReviewScore rating, string? comment, DateTime now)
+    internal void Edit(Guid actorId, ReviewScore rating, string? comment, DateTime now, bool? hasSpoiler)
     {
         EnsureOwnedBy(actorId);
         EnsureRating(rating);
@@ -59,6 +61,7 @@ public sealed class Review
 
         Rating = rating;
         Comment = normalizedComment;
+        HasSpoiler = (hasSpoiler ?? HasSpoiler) && normalizedComment.Length > 0;
         UpdatedAt = now;
     }
 

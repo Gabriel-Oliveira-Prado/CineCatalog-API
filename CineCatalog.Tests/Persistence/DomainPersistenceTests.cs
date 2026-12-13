@@ -1,5 +1,6 @@
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Domain.Entities;
+using CineCatalog_API.Domain.Exceptions;
 using CineCatalog_API.Domain.ValueObjects;
 using CineCatalog_API.Infrastructure.Data;
 using CineCatalog_API.Infrastructure.Repositories;
@@ -12,6 +13,97 @@ namespace CineCatalog.Tests.Persistence;
 
 public sealed class DomainPersistenceTests
 {
+    [Fact]
+    public async Task Destaques_respeitam_ordem_limite_visibilidade_e_remocao_do_favorito()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var owner = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("cinema@example.org"), "hash", now);
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        var movies = Enumerable.Range(1, 5).Select(n => CreateMovie(Guid.NewGuid(), now, $"Filme {n}", genre)).ToArray();
+        db.Add(owner);
+        db.AddRange(movies);
+        db.AddRange(movies.Take(4).Select(m => Favorite.Create(owner.Id, m.Id)));
+        await db.SaveChangesAsync();
+        var community = new Community(db);
+        var ids = movies.Select(m => m.Id).Reverse().ToArray();
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.SetHighlightsAsync(owner.Id, ids, default));
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.SetHighlightsAsync(owner.Id, [ids[0]], default));
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.SetHighlightsAsync(owner.Id, [ids[1], ids[1]], default));
+        await community.SetHighlightsAsync(owner.Id, ids[1..], default);
+        var profiles = new SocialProfiles(db);
+        (await profiles.ReadAsync(owner.Id, 1, 1, default))!.Highlights.Should().BeEmpty();
+        (await profiles.ReadAsync(owner.Id, 1, 1, default, own:true))!.Highlights.Select(m => m.Id).Should().Equal(ids[1..]);
+        owner.UpdateProfile(owner.Name, owner.Email, null, now, true);
+        db.Remove(await db.Favorites.SingleAsync(f => f.MovieId == ids[1]));
+        await db.SaveChangesAsync();
+        (await profiles.ReadAsync(owner.Id, 1, 1, default))!.Highlights.Select(m => m.Id).Should().Equal(ids[2..]);
+    }
+
+    [Fact]
+    public async Task Seguindo_so_exibe_avaliacoes_de_autores_seguidos_e_mantem_aviso_de_spoiler()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var author = User.Register(Guid.NewGuid(), "Autor", EmailAddress.Create("author@example.org"), "hash", now);
+        var viewer = User.Register(Guid.NewGuid(), "Leitor", EmailAddress.Create("reader@example.org"), "hash", now);
+        var movie = CreateMovie(Guid.NewGuid(), now);
+        movie.AddReview(Guid.NewGuid(), author.Id, ReviewScore.From(4), "Reviravolta", now, true);
+        movie.AddReview(Guid.NewGuid(), viewer.Id, ReviewScore.From(3), "Gostei", now);
+        db.AddRange(author, viewer, movie);
+        await db.SaveChangesAsync();
+        var community = new Community(db);
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.SetFollowAsync(viewer.Id, viewer.Id, true, default));
+        await community.SetFollowAsync(viewer.Id, author.Id, true, default);
+        await community.SetFollowAsync(viewer.Id, author.Id, true, default);
+        var feed = await community.FeedAsync(viewer.Id, 1, default);
+        feed.Items.Should().ContainSingle(r => r.Author.Id == author.Id && r.HasSpoiler);
+        var profile = await new SocialProfiles(db).ReadAsync(author.Id, 1, 1, default);
+        profile!.RecentComments.Single().HasSpoiler.Should().BeTrue();
+        profile.Followers.Should().Be(1);
+        await community.SetFollowAsync(viewer.Id, author.Id, false, default);
+        (await community.FeedAsync(viewer.Id, 1, default)).Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Listas_sao_privadas_e_incluir_o_mesmo_filme_duas_vezes_nao_duplica()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var owner = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("cinema@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Outro", EmailAddress.Create("other@example.org"), "hash", now);
+        var movie = CreateMovie(Guid.NewGuid(), now);
+        db.AddRange(owner, other, movie);
+        await db.SaveChangesAsync();
+        var community = new Community(db);
+        var id = await community.SaveListAsync(owner.Id, null, "  Sábado  ", default, movie.Id);
+        db.ChangeTracker.Clear();
+        var list = (await community.ListsAsync(owner.Id, default)).Single();
+        list.Name.Should().Be("Sábado");
+        list.Movies.Should().ContainSingle(m => m.Id == movie.Id);
+        (await community.ListsAsync(other.Id, default)).Should().BeEmpty();
+        await Assert.ThrowsAsync<NotFoundException>(() => community.DeleteListAsync(other.Id, id, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => community.SetMembershipAsync(other.Id, id, movie.Id, false, default));
+        await community.SetMembershipAsync(owner.Id, id, movie.Id, true, default);
+        (await community.ListsAsync(owner.Id, default)).Single().Movies.Should().ContainSingle();
+        await community.SetMembershipAsync(owner.Id, id, movie.Id, false, default);
+        (await community.ListsAsync(owner.Id, default)).Single().Movies.Should().BeEmpty();
+        await community.DeleteListAsync(owner.Id, id, default);
+        (await db.Movies.CountAsync()).Should().Be(1);
+    }
+
     [Fact]
     public async Task SocialProfile_ProjectsOnlyPublicData_AndRespectsFavoriteVisibility()
     {

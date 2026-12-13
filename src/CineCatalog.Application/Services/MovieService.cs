@@ -133,7 +133,7 @@ public sealed class MovieService : IMovieService
                 userId,
                 ReviewScore.From(request.Rating),
                 request.Comment,
-                _clock.UtcNow);
+                _clock.UtcNow, request.HasSpoiler);
 
             await _unitOfWork.SaveChangesAsync();
             return EntityMapper.ToResponse(review, user);
@@ -159,7 +159,7 @@ public sealed class MovieService : IMovieService
                 userId,
                 ReviewScore.From(request.Rating),
                 request.Comment,
-                _clock.UtcNow);
+                _clock.UtcNow, request.HasSpoiler);
 
             await _unitOfWork.SaveChangesAsync();
             return EntityMapper.ToResponse(review);

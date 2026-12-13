@@ -1,6 +1,7 @@
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
 {
     private const int Size = 12;
 
-    public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null)
+    public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
             .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio, db.Set<ProfileCover>().Where(p=>p.UserId==u.Id).Select(p=>(Guid?)p.Version).FirstOrDefault()), u.ShareFavorites })
@@ -32,7 +33,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         var comments = await rows.Where(r => r.Comment != null && r.Comment.Trim() != "")
             .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(4)
             .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
-                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null)).ToListAsync(ct);
+                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler)).ToListAsync(ct);
         if (stars is int value)
         {
             var score = Domain.ValueObjects.ReviewScore.From(value);
@@ -40,8 +41,13 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         }
         var reviews = await Page(rows
             .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt)), reviewsPage, ct);
-        return new SocialProfile(person.Identity, favorites, reviews, stats, comments);
+            .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt, r.HasSpoiler)), reviewsPage, ct);
+        var highlights = await db.Set<FavoriteHighlight>().AsNoTracking()
+            .Where(h => h.UserId == id && (own || h.Favorite.User.ShareFavorites))
+            .OrderBy(h => h.Position).Select(h => h.Favorite.Movie)
+            .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
+        var followers = await db.Set<Follow>().CountAsync(f => f.AuthorId == id, ct);
+        return new SocialProfile(person.Identity, favorites, reviews, stats, comments, highlights, followers);
     }
 
     private static async Task<PagedResult<T>> Page<T>(IQueryable<T> query, int page, CancellationToken ct)

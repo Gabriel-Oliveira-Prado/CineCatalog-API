@@ -84,6 +84,7 @@ public static class EntityMapper
             UserAvatarUrl = author?.AvatarUrl,
             Rating = review.Rating.Value,
             Comment = review.Comment,
+            HasSpoiler = review.HasSpoiler,
             CreatedAt = review.CreatedAt,
             UpdatedAt = review.UpdatedAt
         };

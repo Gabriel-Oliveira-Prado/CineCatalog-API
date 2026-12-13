@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<IProfileCoverStore, ProfileCoverStore>();
         services.AddScoped<IProfilePhotoStore, ProfilePhotoStore>();
         services.AddScoped<ISocialProfiles, SocialProfiles>();
+        services.AddScoped<ICommunity, Community>();
         services.AddScoped<IAccountActivity, AccountActivity>();
         services.AddScoped<IScreenAccess, ScreenDirectory>();
         services.AddScoped<IMovieRepository, MovieRepository>();

@@ -15,6 +15,21 @@ A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /
 
 **Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
 
+### Listas, destaques e perfis seguidos
+
+A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avaliações anteriores como sem spoiler. Os endpoints abaixo usam a conta autenticada e as permissões da tela correspondente.
+
+| Rota | Uso |
+| --- | --- |
+| `GET /api/me/lists`, `POST /api/me/lists` | Consultar listas privadas ou criar com `{ "name": "Fim de semana" }`. O campo opcional `movieId` inclui o primeiro filme na mesma gravação. |
+| `PUT /api/me/lists/{id}`, `DELETE /api/me/lists/{id}` | Renomear ou excluir uma lista do titular. |
+| `PUT /api/me/lists/{id}/movies/{movieId}`, `DELETE` na mesma rota | Incluir ou remover um filme sem alterar os favoritos. |
+| `PUT /api/me/highlights` | `movieIds` recebe de zero a quatro favoritos distintos, na ordem de exibição. Remover um favorito também retira seu destaque. O perfil público respeita `shareFavorites`. |
+| `GET /api/me/following`, `PUT` ou `DELETE /api/me/following/{authorId}` | Consultar quem você segue, seguir ou deixar de seguir. |
+| `GET /api/me/feed?page=1` | Avaliações dos perfis seguidos, em páginas de 12, por data de edição ou publicação. |
+
+Ao criar ou editar uma avaliação, envie `hasSpoiler: true` para que o site oculte o texto até o leitor optar por vê-lo. O conteúdo da avaliação continua público.
+
 ### Kafka opcional, sem chat
 
 O perfil lê o SQL Server, sem esperar um consumidor. Para integrações internas de estatísticas, inicie o ambiente local com `docker compose -f docker-compose.yml -f compose.kafka.yml up --build` após configurar o ambiente normal. O broker só é acessível na rede do Compose. Sem o segundo arquivo não há captura nem publicação de eventos.

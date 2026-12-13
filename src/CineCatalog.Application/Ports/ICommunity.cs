@@ -1,0 +1,21 @@
+using CineCatalog_API.Application.DTOs.Common;
+
+namespace CineCatalog_API.Application.Ports;
+
+public record PersonalList(Guid Id, string Name, List<ProfileMovie> Movies);
+public record FollowedPerson(Guid Id, string Name, string? AvatarUrl);
+public record FeedItem(Guid Id, FollowedPerson Author, ProfileMovie Movie, int Rating, string Comment,
+    bool HasSpoiler, DateTime Date, bool Edited);
+
+// Todos os comandos recebem o titular autenticado em separado dos parâmetros públicos.
+public interface ICommunity
+{
+    Task<List<PersonalList>> ListsAsync(Guid owner, CancellationToken ct);
+    Task<Guid> SaveListAsync(Guid owner, Guid? id, string name, CancellationToken ct, Guid? firstMovie = null);
+    Task DeleteListAsync(Guid owner, Guid id, CancellationToken ct);
+    Task SetMembershipAsync(Guid owner, Guid listId, Guid movieId, bool include, CancellationToken ct);
+    Task SetHighlightsAsync(Guid owner, Guid[] ids, CancellationToken ct);
+    Task SetFollowAsync(Guid owner, Guid author, bool follow, CancellationToken ct);
+    Task<List<FollowedPerson>> FollowingAsync(Guid owner, CancellationToken ct);
+    Task<PagedResult<FeedItem>> FeedAsync(Guid owner, int page, CancellationToken ct);
+}

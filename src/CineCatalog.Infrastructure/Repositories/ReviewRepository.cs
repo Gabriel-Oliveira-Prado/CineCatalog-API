@@ -32,7 +32,7 @@ public sealed class ReviewRepository : IReviewRepository
             .ThenBy(review => review.Id)
             .Skip((page - 1) * size).Take(size)
             .Select(review => new ReviewActivity(review.MovieId, review.Movie.Title, review.Rating.Value,
-                review.Comment, review.UpdatedAt ?? review.CreatedAt))
+                review.Comment, review.UpdatedAt ?? review.CreatedAt, review.HasSpoiler))
             .ToListAsync();
         return new PagedResult<ReviewActivity>(items, count, page, size);
     }

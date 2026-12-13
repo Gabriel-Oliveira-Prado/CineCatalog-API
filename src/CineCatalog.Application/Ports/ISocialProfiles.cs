@@ -5,13 +5,13 @@ namespace CineCatalog_API.Application.Ports;
 
 public record ProfileIdentity(Guid Id, string Name, string? AvatarUrl, string? Bio = null, Guid? CoverVersion = null);
 public record ProfileMovie(Guid Id, string Title, string ImageUrl, int ReleaseYear, double AverageRating = 0);
-public record ProfileReview(Guid MovieId, string MovieTitle, string ImageUrl, int ReleaseYear, int Rating, string Comment, DateTime ActivityAt);
-public record RecentComment(Guid MovieId, string Title, string ImageUrl, string Comment, int Rating, DateTime Date, bool Edited);
+public record ProfileReview(Guid MovieId, string MovieTitle, string ImageUrl, int ReleaseYear, int Rating, string Comment, DateTime ActivityAt, bool HasSpoiler);
+public record RecentComment(Guid MovieId, string Title, string ImageUrl, string Comment, int Rating, DateTime Date, bool Edited, bool HasSpoiler);
 public record ProfileStats(int Rated, double Average, long Minutes, int KnownDurations, string[] Genres);
 public record SocialProfile(ProfileIdentity Person, PagedResult<ProfileMovie>? Favorites, PagedResult<ProfileReview> Reviews,
-    ProfileStats Stats, IReadOnlyList<RecentComment> RecentComments);
+    ProfileStats Stats, IReadOnlyList<RecentComment> RecentComments, IReadOnlyList<ProfileMovie> Highlights, int Followers);
 
 public interface ISocialProfiles
 {
-    Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null);
+    Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false);
 }

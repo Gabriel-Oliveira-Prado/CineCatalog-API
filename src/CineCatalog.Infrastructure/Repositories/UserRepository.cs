@@ -35,5 +35,10 @@ public sealed class UserRepository : IUserRepository
 
     public async Task AddAsync(User user) => await _context.Users.AddAsync(user);
 
-    public void Remove(User user) => _context.Users.Remove(user);
+    public void Remove(User user)
+    {
+        // As relações de entrada saem na mesma transação que a conta.
+        _context.RemoveRange(_context.Set<Follow>().Where(f => f.AuthorId == user.Id));
+        _context.Users.Remove(user);
+    }
 }

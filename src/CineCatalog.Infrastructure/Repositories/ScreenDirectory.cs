@@ -35,6 +35,7 @@ public sealed class ScreenConfiguration : IEntityTypeConfiguration<AppScreen>, I
             S("privacy","/privacidade","Privacidade"),S("cookies","/cookies","Cookies"),S("login","/login","Entrar"),
             S("register","/cadastro","Cadastro"),S("notFound","*","Página não encontrada"),
             S("profile","/perfil","Meu perfil",true),S("favorites","/favoritos","Favoritos",true),
+            S("lists","/listas","Listas personalizadas",true),S("following","/seguindo","Seguindo",true),
             S("watchlist","/quero-assistir","Quero assistir",true),S("activity","/perfil/atividade","Minha atividade",true),
             S("preferences","/preferencias","Preferências",true),S("settings","/configuracoes","Configurações da conta",true));
     }
