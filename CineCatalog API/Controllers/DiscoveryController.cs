@@ -46,7 +46,9 @@ public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieC
             .Select(p => known.TryGetValue(p.Movie.Id, out var m)
                 ? new Preview(m.Id.ToString(), m.Title, m.ImageUrl, m.ReleaseYear)
                 : FromExternal(p.Movie));
-        var localHits = local.Where(m => MovieSearch.TitleKey(m.Title).Contains(key))
+        // O repositório também devolve acertos por aproximação (Meilisearch).
+        var localHits = local
+            .OrderByDescending(m => MovieSearch.TitleKey(m.Title).Contains(key))
             .Select(m => new Preview(m.Id.ToString(), m.Title, m.ImageUrl, m.ReleaseYear));
         return Ok(ranked.Concat(localHits).DistinctBy(m => m.Id)
             .OrderByDescending(m => MovieSearch.TitleKey(m.Title) == key).Take(6));

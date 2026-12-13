@@ -146,7 +146,7 @@ namespace CineCatalog_API.Controllers
         /// Cadastra um novo filme no catálogo. (Requer Autenticação)
         /// </summary>
         [HttpPost]
-        [Authorize]
+        [Authorize, RequiresScreen("admin")]
         [ProducesResponseType(StatusCodes.Status201Created, Type = typeof(MovieDetailResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -166,7 +166,7 @@ namespace CineCatalog_API.Controllers
         /// Atualiza as informações de um filme cadastrado. (Requer Autenticação)
         /// </summary>
         [HttpPut("{id:guid}")]
-        [Authorize]
+        [Authorize, RequiresScreen("admin")]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(MovieDetailResponse))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -187,7 +187,7 @@ namespace CineCatalog_API.Controllers
         /// Remove um filme do catálogo. (Requer Autenticação)
         /// </summary>
         [HttpDelete("{id:guid}")]
-        [Authorize]
+        [Authorize, RequiresScreen("admin")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]

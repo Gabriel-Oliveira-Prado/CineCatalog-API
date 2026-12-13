@@ -118,6 +118,13 @@ public sealed class User
         UpdatedAt = now;
     }
 
+    public void SetActive(bool active, DateTime now)
+    {
+        IsActive = active;
+        if (!active) RevokeSession(now);
+        UpdatedAt = now;
+    }
+
     public void RevokeSession(DateTime now)
     {
         EnsureUtc(now);

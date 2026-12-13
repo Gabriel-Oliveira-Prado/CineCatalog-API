@@ -10,9 +10,12 @@ public sealed class MovieRepository : IMovieRepository
 {
     private readonly CineCatalogDbContext _context;
 
-    public MovieRepository(CineCatalogDbContext context)
+    private readonly ICatalogIndex? _index;
+
+    public MovieRepository(CineCatalogDbContext context, ICatalogIndex? index = null)
     {
         _context = context;
+        _index = index;
     }
 
     public async Task<Movie?> GetByIdAsync(Guid id) => await _context.Movies.FindAsync(id);
@@ -69,6 +72,7 @@ public sealed class MovieRepository : IMovieRepository
             var term = title.Length > 0 ? title : normalizedSearch;
             var sqlServer = _context.Database.IsSqlServer();
             var featuredIds = highlights ?? Array.Empty<int>();
+            Guid[] matches = _index == null ? [] : await _index.SearchAsync(normalizedSearch, CancellationToken.None);
             var hits = query.Select(movie => new
             {
                 Movie = movie,
@@ -78,6 +82,7 @@ public sealed class MovieRepository : IMovieRepository
                         .Replace(":", "").Replace(".", "")
             }).Where(hit => hit.Key.Contains(term)
                 || (hit.Movie.ExternalCatalogId.HasValue && featuredIds.Contains(hit.Movie.ExternalCatalogId.Value))
+                || matches.Contains(hit.Movie.Id)
                 || hit.Movie.Director.ToLower().Contains(normalizedSearch)
                 || hit.Movie.Description.ToLower().Contains(normalizedSearch)
                 || hit.Movie.Synopsis.ToLower().Contains(normalizedSearch));
@@ -89,6 +94,8 @@ public sealed class MovieRepository : IMovieRepository
                 var ordered = hits.OrderByDescending(hit => hit.Key == term);
                 foreach (var id in featuredIds)
                     ordered = ordered.ThenByDescending(hit => hit.Movie.ExternalCatalogId == id);
+                foreach (var matched in matches.Take(12))
+                    ordered = ordered.ThenByDescending(hit => hit.Movie.Id == matched);
                 hits = ordered.ThenByDescending(hit => hit.Key.Contains(term))
                     .ThenByDescending(hit => hit.Key.StartsWith(term))
                     .ThenBy(hit => hit.Movie.ReleaseYear == 0)

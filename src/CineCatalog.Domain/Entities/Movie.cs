@@ -86,6 +86,14 @@ public sealed class Movie
         return movie;
     }
 
+    public void CorrectSynopsis(string synopsis, DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(synopsis) || synopsis.Length > 4000)
+            throw new DomainValidationException("Informe a sinopse com até 4.000 caracteres.");
+        Synopsis = synopsis.Trim();
+        UpdatedAt = now;
+    }
+
     public void UpdateDetails(
         MovieMetadata metadata,
         IEnumerable<Genre> genres,

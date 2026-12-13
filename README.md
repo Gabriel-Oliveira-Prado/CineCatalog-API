@@ -7,7 +7,7 @@
 [![SQL Server](https://img.shields.io/badge/SQL%20Server-LocalDB%20%7C%20Docker-CC2927?logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![Swagger](https://img.shields.io/badge/OpenAPI-Swagger-85EA2D?logo=swagger&logoColor=black)](https://swagger.io/)
-[![CI](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml)
+[![CI](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Gabriel-Oliveira-Prado/CineCatalog-API/actions/workflows/ci.yml)
 
 **Backend do CineCatalog em ASP.NET Core 8, estruturado com DDD e arquitetura hexagonal.**
 
@@ -195,6 +195,34 @@ Outras proteções:
 
 Como os cookies são `Secure`, use o perfil HTTPS (`https://localhost:7205`) para testar o fluxo de sessão no navegador.
 
+## Administração e comunidade
+
+A migração `AddModeration` cria a tela `admin` e a tabela de denúncias. O acesso é negado por padrão. Um operador do banco pode conceder acesso apenas ao ID conferido de uma conta, inserindo uma regra em `UserScreenRules` com `ScreenKey = 'admin'`, `Allowed = 1` e `Visible = 1`. Para revogar, remova a regra. Não há administrador padrão ou cadastro público de administradores. Atualize a sessão da Web para renovar o menu.
+
+| Rota | Uso |
+| --- | --- |
+| GET /api/films/{id} | Ficha sem carregar todas as avaliações. |
+| GET /api/films/{id}/reviews?number=1 | Quatro avaliações por página, priorizando a do titular. |
+| POST /api/reports/{reviewId} | Denúncia autenticada de comentário de terceiro: Spam, Ofensa, Spoiler ou Outro. |
+| GET /api/admin/{section}?page=1&q= | Fila ou busca paginada em reports, comments, movies e users. |
+| PUT /api/admin/users/{id} | Suspender ou reativar uma conta comum. A suspensão encerra a sessão. |
+| PUT /api/admin/movies/{id} | Corrigir a sinopse. |
+| PUT /api/admin/reports/{id}/resolve | Arquivar uma denúncia. |
+| DELETE /api/admin/comments/{reviewId} | Apagar o texto preservando a nota e encerrando denúncias relacionadas. |
+
+### Busca inteligente e discussões opcionais
+
+Com as variáveis do Compose básico já configuradas, defina uma chave exclusiva e aleatória de pelo menos 32 caracteres em `CINECATALOG_SEARCH_KEY`, fora do Git. Execute:
+
+```sh
+docker compose -p cinecatalog -f docker-compose.yml -f compose.community.yml --profile web up -d --build
+```
+
+- Meilisearch fica na rede interna. Hangfire usa o SQL Server, sem dashboard público, e envia lotes de 500 filmes no início e a cada hora. Apenas metadados públicos são indexados. Os resultados são cruzados com o SQL antes da paginação. Se o índice não responder, a consulta local continua disponível. Para execução fora do Compose configure `Search__Url` e `Search__Key` no servidor.
+- O Comentario usa SQLite e volume próprio. Antes de disponibilizar a área de discussão, abra [o painel local](http://localhost:8091), registre o primeiro administrador e cadastre o domínio da Web. Configure as opções de autenticação e moderação do serviço. Não exponha uma instalação sem administrador. Use HTTPS e `VITE_COMENTARIO_URL` sem barra final fora do ambiente local.
+- Discussões do Comentario são separadas das avaliações nativas. A remoção de conta ou de comentário do CineCatalog não alcança registros do outro serviço.
+- O Compose básico continua disponível sem essas integrações. Em instalações existentes, mantenha o mesmo nome de projeto, volume e credenciais; faça backup antes de migrar.
+
 ## Endpoints
 
 Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swagger está disponível em `/swagger` **somente no ambiente Development**.
@@ -220,9 +248,9 @@ Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swa
 | `GET` | `/trending` | Público | Obtém e importa filmes em alta do catálogo externo |
 | `GET` | `/{id}` | Público | Retorna detalhes e avaliações do filme |
 | `GET` | `/{id}/streaming-platforms` | Público | Ofertas por região, com modalidade, link e fonte. Se a consulta externa falhar, usa as ofertas salvas ou responde 503 quando não houver registros. |
-| `POST` | `/` | JWT | Cria manualmente um filme |
-| `PUT` | `/{id}` | JWT | Atualiza um filme |
-| `DELETE` | `/{id}` | JWT | Remove um filme e retorna `204` |
+| `POST` | `/` | Admin | Cria manualmente um filme |
+| `PUT` | `/{id}` | Admin | Atualiza um filme |
+| `DELETE` | `/{id}` | Admin | Remove um filme e retorna `204` |
 | `POST` | `/{id}/reviews` | JWT | Adiciona avaliação com nota de **1 a 5** |
 | `GET` | `/{id}/reviews` | Público | Lista avaliações do filme |
 | `PUT` | `/{id}/reviews/{reviewId}` | JWT, autor | Atualiza uma avaliação própria |
@@ -250,9 +278,9 @@ Parâmetros de `GET /api/Movies`:
 |---|---|---|---|
 | `GET` | `/` | Público | Lista gêneros |
 | `GET` | `/{id}` | Público | Retorna um gênero |
-| `POST` | `/` | JWT | Cria um gênero |
-| `PUT` | `/{id}` | JWT | Renomeia um gênero |
-| `DELETE` | `/{id}` | JWT | Remove um gênero e retorna `204` |
+| `POST` | `/` | Admin | Cria um gênero |
+| `PUT` | `/{id}` | Admin | Renomeia um gênero |
+| `DELETE` | `/{id}` | Admin | Remove um gênero e retorna `204` |
 
 ### Favorites — `/api/Favorites`
 

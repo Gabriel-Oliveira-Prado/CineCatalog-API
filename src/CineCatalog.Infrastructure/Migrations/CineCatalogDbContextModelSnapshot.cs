@@ -409,6 +409,13 @@ namespace CineCatalog_API.Migrations
                     b.HasData(
                         new
                         {
+                            Key = "admin",
+                            Path = "/admin",
+                            RequiresAccount = true,
+                            Title = "Administração"
+                        },
+                        new
+                        {
                             Key = "home",
                             Path = "/",
                             RequiresAccount = false,
@@ -617,6 +624,39 @@ namespace CineCatalog_API.Migrations
                     b.ToTable("ProfilePhotos", (string)null);
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ReviewReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid>("ReporterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Resolved")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReporterId");
+
+                    b.HasIndex("ReviewId", "ReporterId")
+                        .IsUnique();
+
+                    b.ToTable("ReviewReports", (string)null);
+                });
+
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -796,6 +836,23 @@ namespace CineCatalog_API.Migrations
                         .HasForeignKey("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ReviewReport", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReporterId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.Review", "Review")
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.UserScreenRule", b =>

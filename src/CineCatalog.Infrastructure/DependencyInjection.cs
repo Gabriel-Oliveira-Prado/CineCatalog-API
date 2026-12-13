@@ -43,6 +43,17 @@ public static class DependencyInjection
         services.AddScoped<ISocialProfiles, SocialProfiles>();
         services.AddScoped<ICommunity, Community>();
         services.AddScoped<IAccountActivity, AccountActivity>();
+        services.AddScoped<IFilmPage, FilmPage>();
+        services.AddHttpClient<ICatalogIndex, CatalogIndex>(http =>
+        {
+            if (Uri.TryCreate(configuration["Search:Url"], UriKind.Absolute, out var endpoint)
+                && !string.IsNullOrWhiteSpace(configuration["Search:Key"]))
+            {
+                http.BaseAddress = endpoint;
+                http.DefaultRequestHeaders.Authorization = new("Bearer", configuration["Search:Key"]);
+            }
+        });
+        services.AddScoped<IModeration, Moderation>();
         services.AddScoped<IScreenAccess, ScreenDirectory>();
         services.AddScoped<IMovieRepository, MovieRepository>();
         services.AddScoped<IGenreRepository, GenreRepository>();

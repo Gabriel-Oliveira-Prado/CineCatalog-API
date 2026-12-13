@@ -1,3 +1,5 @@
+using Hangfire;
+using CineCatalog_API.Application.Ports;
 using Serilog;
 using CineCatalog_API.Application;
 using CineCatalog_API.Application.Models;
@@ -53,7 +55,9 @@ builder.Services.AddRateLimiter(options =>
             ?? httpContext.Request.Headers["X-Forwarded-For"].ToString()
             ?? "anonymous";
 
-        return RateLimitPartition.GetFixedWindowLimiter(ipAddress, _ => new FixedWindowRateLimiterOptions
+        // Visitas anônimas podem tentar renovar uma sessão sem consumir tentativas de login.
+        var operation = httpContext.GetEndpoint()?.DisplayName ?? "auth";
+        return RateLimitPartition.GetFixedWindowLimiter((ipAddress, operation), _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 5,
             Window = TimeSpan.FromMinutes(1),
@@ -78,6 +82,18 @@ builder.Services.AddApplication(
         DefaultWatchRegion = builder.Configuration["Tmdb:WatchRegion"] ?? "BR"
     });
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// O agendador compartilha o SQL Server, sem painel de tarefas exposto na Web.
+var indexEnabled = !builder.Environment.IsEnvironment("Testing")
+    && !string.IsNullOrWhiteSpace(builder.Configuration["Search:Url"])
+    && !string.IsNullOrWhiteSpace(builder.Configuration["Search:Key"]);
+if (indexEnabled)
+{
+    builder.Services.AddHangfire(config => config
+        .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
+        .UseSqlServerStorage(builder.Configuration.GetConnectionString("DefaultConnection")));
+    builder.Services.AddHangfireServer(options => options.WorkerCount = 1);
+}
 
 // Registra a documentação dos contratos HTTP.
 builder.Services.AddEndpointsApiExplorer();
@@ -139,6 +155,14 @@ if (!app.Environment.IsEnvironment("Testing"))
     try
     {
         await DbInitializer.InitializeAsync(services);
+        if (indexEnabled)
+        {
+            var jobs = services.GetRequiredService<IRecurringJobManager>();
+            jobs.AddOrUpdate<ICatalogIndex>("catalog-index",
+                index => index.RefreshAsync(CancellationToken.None), Cron.Hourly());
+            services.GetRequiredService<IBackgroundJobClient>()
+                .Enqueue<ICatalogIndex>(index => index.RefreshAsync(CancellationToken.None));
+        }
     }
     catch (Exception ex)
     {

@@ -30,7 +30,7 @@ public sealed class ScreenConfiguration : IEntityTypeConfiguration<AppScreen>, I
         b.Property(s=>s.Key).HasMaxLength(32); b.Property(s=>s.Path).HasMaxLength(120); b.Property(s=>s.Title).HasMaxLength(80);
         b.HasIndex(s=>s.Path).IsUnique();
         static AppScreen S(string key,string path,string title,bool account=false) => new(){Key=key,Path=path,Title=title,RequiresAccount=account};
-        b.HasData(S("home","/","Início"),S("catalog","/catalogo","Catálogo"),S("movie","/filme/:id/:slug?","Filme"),
+        b.HasData(S("admin","/admin","Administração",true),S("home","/","Início"),S("catalog","/catalogo","Catálogo"),S("movie","/filme/:id/:slug?","Filme"),
             S("publicProfile","/perfil/:id","Perfil público"),S("terms","/termos","Termos de uso"),
             S("privacy","/privacidade","Privacidade"),S("cookies","/cookies","Cookies"),S("login","/login","Entrar"),
             S("register","/cadastro","Cadastro"),S("notFound","*","Página não encontrada"),
@@ -57,7 +57,10 @@ public sealed class ScreenDirectory(CineCatalogDbContext db) : IScreenAccess
         join rule in db.Set<UserScreenRule>().Where(r => r.UserId == userId)
             on screen.Key equals rule.ScreenKey into rules
         from rule in rules.DefaultIfEmpty()
-        let allowed = !screen.RequiresAccount || (userId.HasValue && (rule.ScreenKey == null || rule.Allowed))
+        // Administração nunca é herdada, nem mesmo quando o usuário tem todas as telas comuns.
+        let allowed = screen.Key == "admin"
+            ? userId.HasValue && rule.ScreenKey != null && rule.Allowed
+            : !screen.RequiresAccount || (userId.HasValue && (rule.ScreenKey == null || rule.Allowed))
         select new ScreenAccess(screen.Key, screen.Path, screen.Title, allowed,
             allowed && (rule.ScreenKey == null || rule.Visible));
 

@@ -83,7 +83,12 @@ public class AuthenticationSecurityIntegrationTests
         db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "favorites", Allowed = true, Visible = false });
         await db.SaveChangesAsync();
         var visitor = await client.GetFromJsonAsync<List<ScreenAccess>>("/api/screens");
-        visitor!.Should().HaveCount(18);
+        visitor!.Should().HaveCount(19);
+        visitor!.Single(s=>s.Key=="admin").Allowed.Should().BeFalse();
+        (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "admin", Allowed = true, Visible = true });
+        await db.SaveChangesAsync();
+        (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
         visitor!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
         using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/screens",cookie);
         var screens = await response.Content.ReadFromJsonAsync<List<ScreenAccess>>();

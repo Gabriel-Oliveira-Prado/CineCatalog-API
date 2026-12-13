@@ -65,6 +65,14 @@ public sealed class Review
         UpdatedAt = now;
     }
 
+    // A moderação remove apenas o texto. A nota continua na média do filme.
+    public void RemoveComment(DateTime now)
+    {
+        Comment = string.Empty;
+        HasSpoiler = false;
+        UpdatedAt = now;
+    }
+
     internal void EnsureOwnedBy(Guid actorId)
     {
         if (UserId != actorId)

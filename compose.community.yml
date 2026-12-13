@@ -1,0 +1,42 @@
+# Extensão opcional. O índice não publica portas no host.
+services:
+  meili:
+    image: getmeili/meilisearch:v1.15.2
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${CINECATALOG_SEARCH_KEY:?Defina uma chave local aleatória de 32 bytes}
+    volumes:
+      - search-data:/meili_data
+  comentario:
+    image: registry.gitlab.com/comentario/comentario:v3.17.0
+    environment:
+      BASE_URL: ${VITE_COMENTARIO_URL:-http://localhost:8091}/
+      SECRETS_FILE: /config.yaml
+    configs:
+      - source: comentario-settings
+        target: /config.yaml
+    ports:
+      - "127.0.0.1:8091:80"
+    volumes:
+      - discussion-data:/data
+  api:
+    environment:
+      - Search__Url=http://meili:7700/
+    depends_on:
+      meili:
+        condition: service_started
+  web:
+    build:
+      args:
+        VITE_COMENTARIO_URL: ${VITE_COMENTARIO_URL:-http://localhost:8091}
+
+configs:
+  comentario-settings:
+    content: |
+      sqlite3:
+        file: /data/comentario.db
+
+volumes:
+  search-data:
+  discussion-data:
