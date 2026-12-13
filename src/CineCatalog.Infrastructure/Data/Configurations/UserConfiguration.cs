@@ -31,6 +31,11 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.CreatedAt).IsRequired();
         builder.Property(user => user.UpdatedAt).IsRequired();
         builder.Property(user => user.IsActive).IsRequired();
+        builder.Property(user => user.AccessLevel)
+            .HasDefaultValue(AccountLevel.Standard)
+            .HasSentinel(AccountLevel.Standard)
+            .IsRequired();
+        builder.ToTable("Users", table => table.HasCheckConstraint("CK_Users_AccessLevel", "[AccessLevel] IN (1, 2)"));
         // Keep the existing nvarchar(max) schema; the domain object enforces the URL limit.
         builder.Property(user => user.AvatarUrl);
         builder.Property(user => user.Bio).HasMaxLength(User.MaxBioLength);

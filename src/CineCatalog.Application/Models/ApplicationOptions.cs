@@ -2,7 +2,7 @@ namespace CineCatalog_API.Application.Models;
 
 public sealed class AuthSessionOptions
 {
-    public double RefreshTokenDurationDays { get; init; } = 7;
+    public double RefreshTokenDurationDays { get; init; } = 30;
 }
 
 public sealed class CatalogSyncPolicy

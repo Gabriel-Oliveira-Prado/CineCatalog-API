@@ -197,7 +197,9 @@ Como os cookies são `Secure`, use o perfil HTTPS (`https://localhost:7205`) par
 
 ## Administração e comunidade
 
-A migração `AddModeration` cria a tela `admin` e a tabela de denúncias. O acesso é negado por padrão. Um operador do banco pode conceder acesso apenas ao ID conferido de uma conta, inserindo uma regra em `UserScreenRules` com `ScreenKey = 'admin'`, `Allowed = 1` e `Visible = 1`. Para revogar, remova a regra. Não há administrador padrão ou cadastro público de administradores. Atualize a sessão da Web para renovar o menu.
+A migração `AddAccountLevels` registra o nível em `Users.AccessLevel`: **1** para contas comuns (padrão do cadastro) e **2** para administradores. Contas que já tinham permissão explícita para `admin` mantêm o acesso. Não há administrador padrão nem promoção pelo cadastro ou perfil.
+
+Somente um operador do banco deve alterar o nível, após conferir o ID da conta. O painel `/admin` exige nível 2 e conta ativa. Uma regra de tela pode ocultar o atalho ou negar acesso, mas nunca elevar o nível. A API confere o nível em cada requisição administrativa. Recarregue a página para atualizar o menu.
 
 | Rota | Uso |
 | --- | --- |
@@ -210,7 +212,7 @@ A migração `AddModeration` cria a tela `admin` e a tabela de denúncias. O ace
 | PUT /api/admin/reports/{id}/resolve | Arquivar uma denúncia. |
 | DELETE /api/admin/comments/{reviewId} | Apagar o texto preservando a nota e encerrando denúncias relacionadas. |
 
-### Busca inteligente e discussões opcionais
+### Busca inteligente e dados legados
 
 Com as variáveis do Compose básico já configuradas, defina uma chave exclusiva e aleatória de pelo menos 32 caracteres em `CINECATALOG_SEARCH_KEY`, fora do Git. Execute:
 
@@ -219,8 +221,7 @@ docker compose -p cinecatalog -f docker-compose.yml -f compose.community.yml --p
 ```
 
 - Meilisearch fica na rede interna. Hangfire usa o SQL Server, sem dashboard público, e envia lotes de 500 filmes no início e a cada hora. Apenas metadados públicos são indexados. Os resultados são cruzados com o SQL antes da paginação. Se o índice não responder, a consulta local continua disponível. Para execução fora do Compose configure `Search__Url` e `Search__Key` no servidor.
-- O Comentario usa SQLite e volume próprio. Antes de disponibilizar a área de discussão, abra [o painel local](http://localhost:8091), registre o primeiro administrador e cadastre o domínio da Web. Configure as opções de autenticação e moderação do serviço. Não exponha uma instalação sem administrador. Use HTTPS e `VITE_COMENTARIO_URL` sem barra final fora do ambiente local.
-- Discussões do Comentario são separadas das avaliações nativas. A remoção de conta ou de comentário do CineCatalog não alcança registros do outro serviço.
+- O site usa apenas os comentários das avaliações. O antigo serviço Comentario não inicia por padrão. Para acessar dados anteriores no volume próprio, use o perfil adicional `--profile comentario`.
 - O Compose básico continua disponível sem essas integrações. Em instalações existentes, mantenha o mesmo nome de projeto, volume e credenciais; faça backup antes de migrar.
 
 ## Endpoints
@@ -358,7 +359,7 @@ As migrações e o seed idempotente são executados automaticamente. A conexão 
 | `Jwt:Key` | Segredo HMAC com pelo menos 32 bytes; obrigatório e não deve ser versionado |
 | `Jwt:Issuer` / `Jwt:Audience` | Emissor e audiência aceitos |
 | `Jwt:DurationInMinutes` | Duração do access token; padrão `15` |
-| `Jwt:RefreshTokenDurationInDays` | Duração da sessão renovável; padrão `7` |
+| `Jwt:RefreshTokenDurationInDays` | Validade renovável de 30 dias a partir do login ou da última renovação. Sair ou trocar a senha encerra a sessão. |
 | `Tmdb:ApiKey` | API key v3 ou token de leitura v4 do serviço externo |
 | `Tmdb:BaseUrl` / `Tmdb:ImageBaseUrl` | Endpoints do provedor e das imagens |
 | `Tmdb:WatchRegion` | Região de streaming; padrão `BR` |
@@ -449,11 +450,15 @@ Consulta somente leitura no SQL Server para conferir as telas de uma conta (info
 
 ```sql
 SELECT s.[Key], s.[Path],
-       CONVERT(bit, CASE WHEN s.RequiresAccount = 0 THEN 1 ELSE COALESCE(r.Allowed, 1) END) AS Acesso,
-       CONVERT(bit, CASE WHEN s.RequiresAccount = 1 AND r.Allowed = 0 THEN 0 ELSE COALESCE(r.Visible, 1) END) AS Visivel
+       CONVERT(bit, p.Acesso) AS Acesso,
+       CONVERT(bit, CASE WHEN p.Acesso = 0 THEN 0 ELSE COALESCE(r.Visible, 1) END) AS Visivel
 FROM Users AS u
 CROSS JOIN AppScreens AS s
 LEFT JOIN UserScreenRules AS r ON r.UserId = u.Id AND r.ScreenKey = s.[Key]
+CROSS APPLY (VALUES (CASE
+    WHEN s.[Key] = 'admin' AND (u.AccessLevel <> 2 OR u.IsActive = 0) THEN 0
+    WHEN s.RequiresAccount = 0 THEN 1
+    ELSE COALESCE(r.Allowed, 1) END)) AS p(Acesso)
 WHERE u.Id = @UserId
 ORDER BY s.[Path];
 ```

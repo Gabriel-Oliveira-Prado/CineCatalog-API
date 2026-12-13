@@ -85,19 +85,27 @@ public class AuthenticationSecurityIntegrationTests
         var visitor = await client.GetFromJsonAsync<List<ScreenAccess>>("/api/screens");
         visitor!.Should().HaveCount(19);
         visitor!.Single(s=>s.Key=="admin").Allowed.Should().BeFalse();
+        user.AccessLevel.Should().Be(AccountLevel.Standard);
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "admin", Allowed = true, Visible = true });
+        db.Entry(user).Property(u => u.AccessLevel).CurrentValue = AccountLevel.Administrator;
         await db.SaveChangesAsync();
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
         visitor!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
         using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/screens",cookie);
         var screens = await response.Content.ReadFromJsonAsync<List<ScreenAccess>>();
+        screens!.Single(s=>s.Key=="admin").Should().Match<ScreenAccess>(s=>s.Allowed && s.Visible);
         screens!.Single(s=>s.Key=="favorites").Should().Match<ScreenAccess>(s=>s.Allowed && !s.Visible);
         screens!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/me/activity",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/favorites",cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
         var directory = scope.ServiceProvider.GetRequiredService<IScreenAccess>();
         (await directory.AllowsAsync(Guid.NewGuid(),"activity",default)).Should().BeTrue();
+        // O mesmo cookie deve perder acesso assim que o nível voltar a 1.
+        db.Entry(user).Property(u => u.AccessLevel).CurrentValue = AccountLevel.Standard;
+        db.Add(new UserScreenRule { UserId = user.Id, ScreenKey = "admin", Allowed = true, Visible = true });
+        await db.SaveChangesAsync();
+        (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await directory.ForSessionAsync(user.Id, default)).Single(s => s.Key == "admin").Visible.Should().BeFalse();
     }
 
     [Fact]

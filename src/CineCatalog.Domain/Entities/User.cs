@@ -27,6 +27,7 @@ public sealed class User
     public DateTime CreatedAt { get; private set; }
     public DateTime UpdatedAt { get; private set; }
     public bool IsActive { get; private set; }
+    public AccountLevel AccessLevel { get; private set; } = AccountLevel.Standard;
     public bool ShareFavorites { get; private set; }
     public const int MaxBioLength = 160;
     public string? Bio { get; private set; }

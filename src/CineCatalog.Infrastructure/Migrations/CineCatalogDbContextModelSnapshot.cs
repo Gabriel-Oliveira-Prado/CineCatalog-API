@@ -251,6 +251,11 @@ namespace CineCatalog_API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte>("AccessLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)1);
+
                     b.Property<string>("AvatarUrl")
                         .HasColumnType("nvarchar(max)");
 
@@ -311,7 +316,10 @@ namespace CineCatalog_API.Migrations
                         .HasDatabaseName("IX_Users_RefreshToken")
                         .HasFilter("[RefreshToken] IS NOT NULL");
 
-                    b.ToTable("Users");
+                    b.ToTable("Users", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_AccessLevel", "[AccessLevel] IN (1, 2)");
+                        });
                 });
 
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.WatchlistEntry", b =>

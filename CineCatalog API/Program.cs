@@ -67,7 +67,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Valida a duração da renovação antes de registrar as políticas de sessão.
-var refreshDurationValue = builder.Configuration["Jwt:RefreshTokenDurationInDays"] ?? "7";
+var refreshDurationValue = builder.Configuration["Jwt:RefreshTokenDurationInDays"] ?? "30";
 if (!double.TryParse(refreshDurationValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var refreshDurationDays)
     || refreshDurationDays <= 0)
 {

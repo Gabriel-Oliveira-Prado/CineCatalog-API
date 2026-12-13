@@ -58,11 +58,10 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
 
     public async Task SetActiveAsync(Guid actor, Guid user, bool active, CancellationToken ct)
     {
-        if (actor == user || await db.Set<UserScreenRule>().AnyAsync(x =>
-            x.UserId == user && x.ScreenKey == "admin" && x.Allowed, ct))
-            throw new ForbiddenException("Não é possível alterar uma conta administrativa.");
         var target = await db.Users.SingleOrDefaultAsync(x => x.Id == user, ct)
             ?? throw new NotFoundException("Conta não encontrada.");
+        if (actor == user || target.AccessLevel == AccountLevel.Administrator)
+            throw new ForbiddenException("Não é possível alterar uma conta administrativa.");
         target.SetActive(active, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
     }

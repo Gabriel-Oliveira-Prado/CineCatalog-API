@@ -14,6 +14,44 @@ namespace CineCatalog.Tests.Persistence;
 public sealed class DomainPersistenceTests
 {
     [Fact]
+    public async Task Administracao_exige_nivel_dois_ativo_e_respeita_restricoes_da_tela()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var admin = User.Register(Guid.NewGuid(), "Admin", EmailAddress.Create("admin@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Outro", EmailAddress.Create("other@example.org"), "hash", now);
+        db.AddRange(admin, other);
+        await db.SaveChangesAsync();
+        var access = new ScreenDirectory(db);
+        (await access.AllowsAsync(admin.Id, "admin", default)).Should().BeFalse();
+        db.Entry(admin).Property(u => u.AccessLevel).CurrentValue = AccountLevel.Administrator;
+        await db.SaveChangesAsync();
+        (await access.AllowsAsync(admin.Id, "admin", default)).Should().BeTrue();
+        (await access.AllowsAsync(other.Id, "admin", default)).Should().BeFalse();
+        var moderation = new Moderation(db);
+        await Assert.ThrowsAsync<ForbiddenException>(() => moderation.SetActiveAsync(other.Id, admin.Id, false, default));
+
+        var rule = new UserScreenRule { UserId = admin.Id, ScreenKey = "admin", Allowed = true, Visible = false };
+        db.Add(rule);
+        await db.SaveChangesAsync();
+        (await access.ForSessionAsync(admin.Id, default)).Single(s => s.Key == "admin")
+            .Should().Match<CineCatalog_API.Application.Ports.ScreenAccess>(s => s.Allowed && !s.Visible);
+        rule.Allowed = false;
+        await db.SaveChangesAsync();
+        (await access.AllowsAsync(admin.Id, "admin", default)).Should().BeFalse();
+        db.Remove(rule);
+        admin.SetActive(false, now);
+        await db.SaveChangesAsync();
+        (await access.AllowsAsync(admin.Id, "admin", default)).Should().BeFalse();
+        db.Entry(other).Property(u => u.AccessLevel).CurrentValue = (AccountLevel)3;
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
     public async Task Comentarios_do_perfil_paginam_em_quatro_sem_misturar_autores_ou_perder_spoilers()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

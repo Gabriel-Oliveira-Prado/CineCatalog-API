@@ -57,10 +57,12 @@ public sealed class ScreenDirectory(CineCatalogDbContext db) : IScreenAccess
         join rule in db.Set<UserScreenRule>().Where(r => r.UserId == userId)
             on screen.Key equals rule.ScreenKey into rules
         from rule in rules.DefaultIfEmpty()
-        // Administração nunca é herdada, nem mesmo quando o usuário tem todas as telas comuns.
+        // A regra individual pode restringir a administração, nunca promover uma conta.
+        // Consultar o nível no banco aplica a revogação inclusive em sessões já abertas.
+        let permitted = userId.HasValue && (rule.ScreenKey == null || rule.Allowed)
         let allowed = screen.Key == "admin"
-            ? userId.HasValue && rule.ScreenKey != null && rule.Allowed
-            : !screen.RequiresAccount || (userId.HasValue && (rule.ScreenKey == null || rule.Allowed))
+            ? permitted && db.Users.Any(u => u.Id == userId && u.IsActive && u.AccessLevel == AccountLevel.Administrator)
+            : !screen.RequiresAccount || permitted
         select new ScreenAccess(screen.Key, screen.Path, screen.Title, allowed,
             allowed && (rule.ScreenKey == null || rule.Visible));
 

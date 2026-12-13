@@ -9,6 +9,8 @@ services:
     volumes:
       - search-data:/meili_data
   comentario:
+    # Apenas para consulta a discussões antigas, fora da interface do CineCatalog.
+    profiles: ["comentario"]
     image: registry.gitlab.com/comentario/comentario:v3.17.0
     environment:
       BASE_URL: ${VITE_COMENTARIO_URL:-http://localhost:8091}/
@@ -26,10 +28,6 @@ services:
     depends_on:
       meili:
         condition: service_started
-  web:
-    build:
-      args:
-        VITE_COMENTARIO_URL: ${VITE_COMENTARIO_URL:-http://localhost:8091}
 
 configs:
   comentario-settings:

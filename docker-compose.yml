@@ -30,7 +30,7 @@ services:
       - Jwt__Issuer=CineCatalogAPI
       - Jwt__Audience=CineCatalogClient
       - Jwt__DurationInMinutes=15
-      - Jwt__RefreshTokenDurationInDays=7
+      - Jwt__RefreshTokenDurationInDays=30
       - Tmdb__ApiKey=${CINECATALOG_TMDB_API_KEY:?Configure CINECATALOG_TMDB_API_KEY in .env}
     depends_on:
       db:
@@ -41,7 +41,6 @@ services:
     build:
       context: ../CineCatalog.Web/cinecatalog.web
       args:
-        VITE_COMENTARIO_URL: ${VITE_COMENTARIO_URL:-}
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         VITE_POSTHOG_KEY: ${VITE_POSTHOG_KEY:-}
         VITE_POSTHOG_HOST: ${VITE_POSTHOG_HOST:-}
