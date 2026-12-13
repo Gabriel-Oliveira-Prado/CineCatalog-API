@@ -14,6 +14,36 @@ namespace CineCatalog.Tests.Persistence;
 public sealed class DomainPersistenceTests
 {
     [Fact]
+    public async Task Comentarios_do_perfil_paginam_em_quatro_sem_misturar_autores_ou_perder_spoilers()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var author = User.Register(Guid.NewGuid(), "Autor", EmailAddress.Create("author@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Outro", EmailAddress.Create("other@example.org"), "hash", now);
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        db.AddRange(author, other);
+        for (var n = 1; n <= 6; n++)
+        {
+            var movie = CreateMovie(Guid.NewGuid(), now, $"Filme {n}", genre);
+            movie.AddReview(Guid.NewGuid(), n == 6 ? other.Id : author.Id, ReviewScore.From(4),
+                $"Texto {n}", now.AddMinutes(n), n == 1);
+            db.Add(movie);
+        }
+        await db.SaveChangesAsync();
+        var repo = new SocialProfiles(db);
+        var profile = await repo.ReadAsync(author.Id, 1, 1, default, stars: 5);
+        profile!.HasMoreComments.Should().BeTrue();
+        profile.RecentComments.Select(c => c.Comment).Should().Equal("Texto 5", "Texto 4", "Texto 3", "Texto 2");
+        var last = await repo.CommentsAsync(author.Id, 2, default);
+        last.HasNextPage.Should().BeFalse();
+        last.Items.Should().ContainSingle(c => c.Comment == "Texto 1" && c.HasSpoiler);
+    }
+
+    [Fact]
     public async Task Destaques_respeitam_ordem_limite_visibilidade_e_remocao_do_favorito()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

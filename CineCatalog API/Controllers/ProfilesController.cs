@@ -58,6 +58,10 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
         return result is null ? Unauthorized() : Ok(result);
     }
 
+    [HttpGet("{id:guid}/comments"), AllowAnonymous]
+    public Task<CommentPage> Comments(Guid id, [FromQuery, Range(1, 1000000)] int page = 1, CancellationToken ct = default)
+        => profiles.CommentsAsync(id, page, ct);
+
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<IActionResult> Get(Guid id, [FromQuery, Range(1, 1000000)] int favoritesPage = 1,
         [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)

@@ -11,6 +11,19 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
 {
     private const int Size = 12;
 
+    // Uma linha extra indica se há outra página, sem contar todos os comentários.
+    public async Task<CommentPage> CommentsAsync(Guid id, int page, CancellationToken ct)
+    {
+        const int size = 4;
+        var comments = await db.Reviews.AsNoTracking()
+            .Where(r => r.UserId == id && r.User.IsActive && r.Comment != null && r.Comment.Trim() != "")
+            .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
+            .Skip((page - 1) * size).Take(size + 1)
+            .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
+                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler)).ToListAsync(ct);
+        return new CommentPage(comments.Take(size).ToList(), comments.Count > size);
+    }
+
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
@@ -30,10 +43,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .Take(3).Select(g => g.Key).ToArray();
         var stats = new ProfileStats(ratings.Count, ratings.Count == 0 ? 0 : ratings.Average(r => r.Rating.Value),
             ratings.Sum(r => (long)r.DurationMinutes), ratings.Count(r => r.DurationMinutes > 0), topGenres);
-        var comments = await rows.Where(r => r.Comment != null && r.Comment.Trim() != "")
-            .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(4)
-            .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
-                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler)).ToListAsync(ct);
+        var comments = await CommentsAsync(id, 1, ct);
         if (stars is int value)
         {
             var score = Domain.ValueObjects.ReviewScore.From(value);
@@ -47,7 +57,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .OrderBy(h => h.Position).Select(h => h.Favorite.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
         var followers = await db.Set<Follow>().CountAsync(f => f.AuthorId == id, ct);
-        return new SocialProfile(person.Identity, favorites, reviews, stats, comments, highlights, followers);
+        return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers, comments.HasNextPage);
     }
 
     private static async Task<PagedResult<T>> Page<T>(IQueryable<T> query, int page, CancellationToken ct)

@@ -8,10 +8,13 @@ public record ProfileMovie(Guid Id, string Title, string ImageUrl, int ReleaseYe
 public record ProfileReview(Guid MovieId, string MovieTitle, string ImageUrl, int ReleaseYear, int Rating, string Comment, DateTime ActivityAt, bool HasSpoiler);
 public record RecentComment(Guid MovieId, string Title, string ImageUrl, string Comment, int Rating, DateTime Date, bool Edited, bool HasSpoiler);
 public record ProfileStats(int Rated, double Average, long Minutes, int KnownDurations, string[] Genres);
+public record CommentPage(IReadOnlyList<RecentComment> Items, bool HasNextPage);
 public record SocialProfile(ProfileIdentity Person, PagedResult<ProfileMovie>? Favorites, PagedResult<ProfileReview> Reviews,
-    ProfileStats Stats, IReadOnlyList<RecentComment> RecentComments, IReadOnlyList<ProfileMovie> Highlights, int Followers);
+    ProfileStats Stats, IReadOnlyList<RecentComment> RecentComments, IReadOnlyList<ProfileMovie> Highlights, int Followers,
+    bool HasMoreComments);
 
 public interface ISocialProfiles
 {
+    Task<CommentPage> CommentsAsync(Guid id, int page, CancellationToken ct);
     Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false);
 }
