@@ -44,6 +44,12 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb.Contracts
 
     public class TmdbMovieDetails
     {
+        [JsonProperty("belongs_to_collection")]
+        public TmdbSeries? Series { get; set; }
+
+        [JsonProperty("watch/providers")]
+        public TmdbWatchProvidersResponse? Providers { get; set; }
+
         [JsonProperty("credits")]
         public TmdbCredits Credits { get; set; } = new();
 
@@ -76,6 +82,18 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb.Contracts
 
         [JsonProperty("genres")]
         public List<TmdbGenre> Genres { get; set; } = new List<TmdbGenre>();
+    }
+
+    public class TmdbSeries
+    {
+        [JsonProperty("id")] public int Id { get; set; }
+        [JsonProperty("name")] public string Name { get; set; } = "";
+        [JsonProperty("parts")] public List<TmdbSearchResult> Parts { get; set; } = new();
+    }
+
+    public class TmdbPlatforms
+    {
+        [JsonProperty("results")] public List<TmdbWatchProvider> Results { get; set; } = new();
     }
 
     public class TmdbGenre

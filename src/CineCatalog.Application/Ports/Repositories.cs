@@ -20,8 +20,10 @@ public interface IMovieRepository
         int pageSize,
         string? sortBy,
         bool isDescending,
-        int[]? highlights = null);
+        int[]? highlights = null,
+        int? providerId = null);
     Task<IReadOnlyList<Movie>> GetImportCandidatesAsync(IReadOnlyList<ExternalMovieReference> references);
+    Task<IReadOnlyList<Movie>> RecommendAsync(Guid userId, CancellationToken ct);
     Task AddAsync(Movie movie);
     void Remove(Movie movie);
 }

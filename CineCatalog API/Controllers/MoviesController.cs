@@ -10,6 +10,7 @@ using Microsoft.Extensions.Caching.Memory;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Interfaces;
+using CineCatalog_API.Application.Exceptions;
 
 namespace CineCatalog_API.Controllers
 {
@@ -60,6 +61,23 @@ namespace CineCatalog_API.Controllers
                 {
                     highlights = await _movieCatalogSyncService.RefreshSearchAsync(term);
                     if (highlights.Length > 0) cache.Set(key, highlights, TimeSpan.FromMinutes(10));
+                }
+            }
+
+            if (queryParams.ProviderId is int providerId)
+            {
+                var platformKey = ("platform", providerId, queryParams.Search?.ToLowerInvariant());
+                if (!cache.TryGetValue(platformKey, out _))
+                {
+                    try
+                    {
+                        await _movieCatalogSyncService.RefreshPlatformAsync(providerId, highlights, HttpContext.RequestAborted);
+                        cache.Set(platformKey, true, TimeSpan.FromMinutes(10));
+                    }
+                    catch (ExternalCatalogUnavailableException)
+                    {
+                        // As ofertas locais continuam consultáveis mesmo sem o provedor.
+                    }
                 }
             }
 

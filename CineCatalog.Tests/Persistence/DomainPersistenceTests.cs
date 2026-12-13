@@ -58,6 +58,59 @@ public sealed class DomainPersistenceTests
     }
 
     [Fact]
+    public async Task Perfil_separa_favoritos_privados_de_estatisticas_e_sugestoes()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var user = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("screen@example.org"), "hash", now);
+        var drama = Genre.Create(Guid.NewGuid(), "Drama");
+        var comedy = Genre.Create(Guid.NewGuid(), "Comédia");
+        var watched = CreateMovie(Guid.NewGuid(), now, "Já avaliado", drama);
+        var saved = CreateMovie(Guid.NewGuid(), now, "Favorito privado", comedy);
+        var recommendation = CreateMovie(Guid.NewGuid(), now, "Novo", drama);
+        var other = CreateMovie(Guid.NewGuid(), now, "Outra sugestão", comedy);
+        watched.AddReview(Guid.NewGuid(), user.Id, ReviewScore.From(5), "Texto público", now);
+        db.AddRange(user, watched, saved, recommendation, other, Favorite.Create(user.Id, saved.Id));
+        await db.SaveChangesAsync();
+        var profile = await new SocialProfiles(db).ReadAsync(user.Id, 1, 1, default, 1);
+        profile!.Favorites.Should().BeNull();
+        profile.Reviews.TotalCount.Should().Be(0);
+        profile.Stats.Minutes.Should().Be(120);
+        profile.Stats.Genres.Should().Equal("Drama");
+        profile.RecentComments.Should().ContainSingle(c => c.Comment == "Texto público" && !c.Edited);
+        var repo = new MovieRepository(db);
+        (await repo.RecommendAsync(user.Id, default)).Select(m => m.Id).Should()
+            .BeEquivalentTo(new[] { other.Id, recommendation.Id });
+        (await repo.RecommendAsync(Guid.NewGuid(), default)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Filtro_de_plataforma_usa_id_exato_antes_da_paginacao()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var genre = Genre.Create(Guid.NewGuid(), "Animação");
+        foreach (var id in new[] { 8, 80, 8 })
+        {
+            var movie = CreateMovie(Guid.NewGuid(), DateTime.UtcNow, $"Filme {id}", genre);
+            movie.ReplaceStreamingCatalog(StreamingCatalog.Create([StreamingOffer.Create(id, "Canal", "Assinatura", null, null)]), DateTime.UtcNow);
+            db.Add(movie);
+        }
+        await db.SaveChangesAsync();
+        var result = await new MovieRepository(db).GetFilteredAndPaginatedAsync(
+            "filme", "Animação", null, null, null, null, 2, 1, "relevance", false, providerId: 8);
+        result.TotalCount.Should().Be(2);
+        result.Movies.Single().Title.Should().Be("Filme 8");
+    }
+
+    [Fact]
     public async Task Watchlist_ShouldBePrivateAndIndependentOfFavorites()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

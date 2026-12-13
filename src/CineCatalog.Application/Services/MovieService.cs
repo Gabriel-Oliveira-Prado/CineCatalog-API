@@ -67,7 +67,8 @@ public sealed class MovieService : IMovieService
             queryParams.PageSize,
             queryParams.SortBy,
             queryParams.IsDescending,
-            highlights);
+            highlights,
+            queryParams.ProviderId);
 
         var responses = movies.Select(EntityMapper.ToResponse).ToList();
         if (userId.HasValue && responses.Count > 0)

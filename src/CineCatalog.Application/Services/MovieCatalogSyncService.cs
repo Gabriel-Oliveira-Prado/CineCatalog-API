@@ -71,6 +71,37 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
             .ToArray();
     }
 
+    public async Task<Guid> ResolveAsync(int externalId)
+    {
+        var movies = await ImportMoviesAsync([new ExternalMovieReference(externalId, "", null)]);
+        return movies.FirstOrDefault()?.Id ?? throw new NotFoundException("Não foi possível abrir o filme.");
+    }
+
+    private static StreamingCatalog ToCatalog(IEnumerable<ExternalStreamingOffer> offers) =>
+        StreamingCatalog.Create(offers.Select(o => StreamingOffer.Create(o.ProviderId, o.Name, o.Availability, o.Link, o.LogoPath)));
+
+    public async Task RefreshPlatformAsync(int providerId, int[]? searchIds, CancellationToken ct)
+    {
+        // Só complementa o acervo quando o filtro é usado. A busca textual já selecionou suas fichas.
+        var references = searchIds is null
+            ? (await _externalCatalog.DiscoverAsync(providerId, ct)).DistinctBy(r => r.Id).Take(_policy.MaximumSearchImports).ToList()
+            : searchIds.Select(id => new ExternalMovieReference(id, "", null)).ToList();
+        if (references.Count == 0) return;
+        var movies = searchIds is null ? await ImportMoviesAsync(references)
+            : await _movieRepository.GetImportCandidatesAsync(references);
+        // Fichas anteriores à inclusão de watch/providers podem não ter as ofertas regionais.
+        foreach (var batch in movies.Where(m => m.ExternalCatalogId.HasValue && m.StreamingCatalog.Offers.Count == 0).Chunk(5))
+        {
+            ct.ThrowIfCancellationRequested();
+            var results = await Task.WhenAll(batch.Select(m =>
+                _externalCatalog.GetStreamingAvailabilityAsync(m.ExternalCatalogId!.Value, m.Title)));
+            for (var i = 0; i < batch.Length; i++)
+                if (results[i] is { Offers.Count: > 0 } availability)
+                    batch[i].ReplaceStreamingCatalog(ToCatalog(availability.Offers), _clock.UtcNow);
+        }
+        await _unitOfWork.SaveChangesAsync(ct);
+    }
+
     public async Task<List<MovieResponse>> GetTrendingMoviesAsync()
     {
         var references = (await _externalCatalog.GetTrendingAsync())
@@ -268,6 +299,8 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
                 metadata,
                 genres,
                 _clock.UtcNow);
+            if (detail.Offers is { Count: > 0 })
+                movie.ReplaceStreamingCatalog(ToCatalog(detail.Offers), _clock.UtcNow);
             return new PreparedExternalMovie(movie, genres, newGenres);
         }
         catch (DomainException)

@@ -6,7 +6,11 @@ public sealed record ExternalMovieReference(
     string? PosterUrl,
     double Popularity = 0,
     int VoteCount = 0,
-    string? OriginalTitle = null);
+    string? OriginalTitle = null,
+    string? ReleaseDate = null);
+
+public record FilmSeries(string Name, IReadOnlyList<ExternalMovieReference> Parts);
+public record Platform(int Id, string Name);
 
 public sealed record ExternalMovieDetails(
     int Id,
@@ -21,7 +25,8 @@ public sealed record ExternalMovieDetails(
     string Description,
     string Synopsis,
     string Certification,
-    IReadOnlyList<string> Genres);
+    IReadOnlyList<string> Genres,
+    IReadOnlyList<ExternalStreamingOffer>? Offers = null);
 
 public sealed record ExternalStreamingOffer(
     int ProviderId,
@@ -39,6 +44,10 @@ public record CastCredit(string Name,string? Character,string? PhotoUrl);
 
 public interface IExternalMovieCatalog
 {
+    Task<IReadOnlyList<ExternalMovieReference>> SuggestAsync(string query, CancellationToken ct);
+    Task<FilmSeries?> GetSeriesAsync(int id, CancellationToken ct);
+    Task<IReadOnlyList<Platform>> GetPlatformsAsync(CancellationToken ct);
+    Task<IReadOnlyList<ExternalMovieReference>> DiscoverAsync(int platform, CancellationToken ct);
     Task<IReadOnlyList<CastCredit>> GetCastAsync(int id) => Task.FromResult<IReadOnlyList<CastCredit>>([]);
     Task<IReadOnlyList<ExternalMovieReference>> SearchAsync(string query);
     Task<IReadOnlyList<ExternalMovieReference>> GetTrendingAsync();

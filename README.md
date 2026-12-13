@@ -212,6 +212,7 @@ Parâmetros de `GET /api/Movies`:
 | Parâmetro | Tipo | Comportamento |
 |---|---|---|
 | `Search` | `string` | Busca em título, diretor, descrição e sinopse. Aceita parte do título e ignora espaços e hífens; o provedor também oferece o título original. |
+| `ProviderId` | `int` | Filtra as ofertas regionais do acervo antes da paginação, inclusive aluguel e compra. Consulte os IDs em `GET /api/movies/platforms`. |
 | `Genre` | `string` | Nome exato do gênero, sem diferenciar maiúsculas/minúsculas |
 | `Director` | `string` | Trecho do nome do diretor |
 | `ReleaseYear` | `int` | Ano exato |
@@ -406,6 +407,14 @@ LEFT JOIN UserScreenRules AS r ON r.UserId = u.Id AND r.ScreenKey = s.[Key]
 WHERE u.Id = @UserId
 ORDER BY s.[Path];
 ```
+
+### Descoberta e estatísticas
+
+- `GET /api/movies/suggestions?q=...` combina até seis sugestões locais e externas sem importar filmes na digitação. `GET /api/movies/external/{externalId}` resolve o ID local ao abrir a ficha.
+- `GET /api/movies/{id}/collection` exibe a coleção cadastrada no TMDB em ordem de lançamento. Filmes sem data aparecem no final. Retorna 204 quando não há coleção com mais de um título.
+- `GET /api/movies/recommendations` requer autenticação. Calcula afinidade por gênero no acervo local, somando três pontos por favorito e a diferença entre cada nota e três. Exclui títulos já avaliados ou favoritados e devolve até 12 filmes, sem cache compartilhado.
+- O filtro de streaming usa a região configurada (BR por padrão). Ele complementa o acervo com até 20 referências populares da plataforma ou consulta as ofertas dos títulos da pesquisa. Não é uma listagem exaustiva do catálogo do serviço.
+- Os perfis retornam `recentComments` (até quatro avaliações com comentário) e `stats`, sem aplicar o filtro de estrelas. A estimativa de tempo soma a duração conhecida dos filmes avaliados uma vez por título; não há medição de reprodução. Os gêneros consideram notas públicas de quatro ou cinco estrelas.
 
 ### Personalização do perfil público
 

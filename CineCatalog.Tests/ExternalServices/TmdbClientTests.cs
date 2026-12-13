@@ -48,6 +48,18 @@ public sealed class TmdbClientTests
     }
 
     [Fact]
+    public async Task Franquia_ordena_por_data_remove_duplicatas_e_deixa_sem_data_no_fim()
+    {
+        var handler = new StubHttpMessageHandler((request, _) => Task.FromResult(JsonResponse(
+            request.RequestUri!.AbsolutePath.EndsWith("/collection/42")
+                ? """{"name":"Saga","parts":[{"id":3,"title":"Futuro"},{"id":2,"title":"Dois","release_date":"2001-06-05"},{"id":1,"title":"Um","release_date":"2001-01-01"},{"id":1,"title":"Um"}]}"""
+                : """{"belongs_to_collection":{"id":42}}""")));
+        using var provider = CreateProvider(handler);
+        var series = await provider.GetRequiredService<IExternalMovieCatalog>().GetSeriesAsync(2, default);
+        series!.Parts.Select(m => m.Id).Should().Equal(1, 2, 3);
+    }
+
+    [Fact]
     public async Task SearchAsync_Consulta_no_maximo_duas_paginas()
     {
         var handler = new StubHttpMessageHandler((request, _) => Task.FromResult(JsonResponse(

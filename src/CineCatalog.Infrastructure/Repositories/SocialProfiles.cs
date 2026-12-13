@@ -21,6 +21,18 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .OrderBy(f => f.Movie.Title).ThenBy(f => f.MovieId)
             .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear, f.Movie.AverageRating)), favoritesPage, ct) : null;
         var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
+        // Os totais não mudam ao filtrar os cartazes. Favoritos privados não participam.
+        var ratings = await rows.Select(r => new { r.Rating, r.Movie.DurationMinutes, Genres = r.Movie.Genres.Select(g => g.Name).ToList() })
+            .ToListAsync(ct);
+        var topGenres = ratings.Where(r => r.Rating.Value >= 4).SelectMany(r => r.Genres)
+            .GroupBy(name => name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Take(3).Select(g => g.Key).ToArray();
+        var stats = new ProfileStats(ratings.Count, ratings.Count == 0 ? 0 : ratings.Average(r => r.Rating.Value),
+            ratings.Sum(r => (long)r.DurationMinutes), ratings.Count(r => r.DurationMinutes > 0), topGenres);
+        var comments = await rows.Where(r => r.Comment != null && r.Comment.Trim() != "")
+            .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id).Take(4)
+            .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
+                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null)).ToListAsync(ct);
         if (stars is int value)
         {
             var score = Domain.ValueObjects.ReviewScore.From(value);
@@ -29,7 +41,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         var reviews = await Page(rows
             .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
             .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt)), reviewsPage, ct);
-        return new SocialProfile(person.Identity, favorites, reviews);
+        return new SocialProfile(person.Identity, favorites, reviews, stats, comments);
     }
 
     private static async Task<PagedResult<T>> Page<T>(IQueryable<T> query, int page, CancellationToken ct)

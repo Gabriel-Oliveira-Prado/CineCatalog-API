@@ -11,7 +11,7 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb;
 /// TMDb adapter and anti-corruption layer. Wire DTOs and provider-specific translation
 /// stay here; the application only receives provider-neutral catalog models.
 /// </summary>
-public sealed class TmdbClient : IExternalMovieCatalog
+public sealed partial class TmdbClient : IExternalMovieCatalog
 {
     private const long MaximumJsonResponseBytes = 2 * 1024 * 1024;
     private static readonly JsonSerializerSettings JsonSettings = new()
@@ -131,7 +131,8 @@ public sealed class TmdbClient : IExternalMovieCatalog
                 description,
                 synopsis,
                 GetCertification(details.ReleaseDates),
-                genreNames);
+                genreNames,
+                details.Providers is null ? null : MapAvailability(details.Providers, details.Title).Offers);
         }
         catch (Exception exception) when (IsExternalApiFailure(exception))
         {
@@ -161,9 +162,12 @@ public sealed class TmdbClient : IExternalMovieCatalog
             return null;
         }
 
-        var region = string.IsNullOrWhiteSpace(_settings.WatchRegion)
-            ? "BR"
-            : _settings.WatchRegion.ToUpperInvariant();
+        return MapAvailability(response, movieTitle);
+    }
+
+    private ExternalStreamingAvailability MapAvailability(TmdbWatchProvidersResponse response, string movieTitle)
+    {
+        var region = WatchRegion;
         response.Results.TryGetValue(region, out var providers);
         var offers = new List<ExternalStreamingOffer>();
         AddOffers(offers, providers?.Flatrate, "Assinatura", movieTitle);
@@ -180,7 +184,7 @@ public sealed class TmdbClient : IExternalMovieCatalog
         return await GetJsonAsync<TmdbMovieDetails>(BuildUrl($"movie/{id}", new Dictionary<string, string>
         {
             ["language"] = "pt-BR",
-            ["append_to_response"] = "credits,videos,release_dates"
+            ["append_to_response"] = "credits,videos,release_dates,watch/providers"
         }));
     }
 
@@ -227,9 +231,9 @@ public sealed class TmdbClient : IExternalMovieCatalog
         return string.IsNullOrWhiteSpace(certification) ? "Livre" : MapUsCertificationToBr(certification);
     }
 
-    private async Task<T?> GetJsonAsync<T>(string url)
+    private async Task<T?> GetJsonAsync<T>(string url, CancellationToken ct = default)
     {
-        using var response = await _httpClient.GetAsync(url);
+        using var response = await _httpClient.GetAsync(url, ct);
         if (response.Headers.Contains(TmdbHttpClientBuilderExtensions.FallbackHeaderName))
         {
             return default;
@@ -255,7 +259,8 @@ public sealed class TmdbClient : IExternalMovieCatalog
                 BuildImageUrl(result.PosterPath, _settings.ImageBaseUrl),
                 result.Popularity,
                 result.VoteCount,
-                result.OriginalTitle))
+                result.OriginalTitle,
+                result.ReleaseDate))
             .ToList();
     }
 

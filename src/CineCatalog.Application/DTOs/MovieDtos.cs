@@ -86,6 +86,8 @@ namespace CineCatalog_API.Application.DTOs
 
         [System.ComponentModel.DataAnnotations.MaxLength(200, ErrorMessage = "Pesquise com até 200 caracteres.")]
         public string? Search { get; set; }
+        [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue)]
+        public int? ProviderId { get; set; }
         public string? Genre { get; set; }
         public string? Director { get; set; }
         public int? ReleaseYear { get; set; }

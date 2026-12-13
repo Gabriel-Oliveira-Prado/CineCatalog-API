@@ -37,9 +37,25 @@ public sealed class MovieRepository : IMovieRepository
         int pageSize,
         string? sortBy,
         bool isDescending,
-        int[]? highlights = null)
+        int[]? highlights = null,
+        int? providerId = null)
     {
-        var query = _context.Movies
+        // StreamingPlatforms é um objeto de valor serializado. Compara o ID inteiro antes do COUNT.
+        IQueryable<Movie> source = _context.Movies;
+        if (providerId is int provider)
+        {
+            source = _context.Database.IsSqlServer()
+                ? _context.Movies.FromSqlInterpolated($"""
+                    SELECT m.* FROM [Movies] AS m
+                    WHERE EXISTS (SELECT 1 FROM OPENJSON(CASE WHEN ISJSON(m.StreamingPlatforms)=1 THEN m.StreamingPlatforms ELSE '[]' END)
+                        WITH (providerId int '$.providerId') p WHERE p.providerId = {provider})
+                    """)
+                : _context.Movies.FromSqlInterpolated($"""
+                    SELECT m.* FROM Movies m WHERE EXISTS (SELECT 1 FROM json_each(m.StreamingPlatforms) p
+                        WHERE json_extract(p.value, '$.providerId') = {provider})
+                    """);
+        }
+        var query = source
             .AsNoTracking()
             .Include(movie => movie.Genres)
             .AsQueryable();
@@ -154,6 +170,30 @@ public sealed class MovieRepository : IMovieRepository
     }
 
     public async Task AddAsync(Movie movie) => await _context.Movies.AddAsync(movie);
+
+    public async Task<IReadOnlyList<Movie>> RecommendAsync(Guid userId, CancellationToken ct)
+    {
+        // Não envia preferências nem atividade da conta a serviços externos.
+        var favorites = _context.Favorites.Where(f => f.UserId == userId);
+        var reviews = _context.Reviews.Where(r => r.UserId == userId);
+        var saved = await favorites.SelectMany(f => f.Movie.Genres.Select(g => g.Id)).ToListAsync(ct);
+        var rated = await reviews.Select(r => new { r.Rating, Genres = r.Movie.Genres.Select(g => g.Id).ToList() }).ToListAsync(ct);
+        var weights = saved.Select(id => (Id: id, Weight: 3))
+            .Concat(rated.SelectMany(r => r.Genres.Select(id => (Id: id, Weight: r.Rating.Value - 3))))
+            .GroupBy(pair => pair.Id).ToDictionary(g => g.Key, g => g.Sum(p => p.Weight));
+        var preferred = weights.Where(g => g.Value > 0).OrderByDescending(g => g.Value).Take(5).Select(g => g.Key).ToArray();
+        if (preferred.Length == 0) return [];
+
+        var candidates = await _context.Movies.AsNoTracking().Include(m => m.Genres)
+            .Where(m => !favorites.Any(f => f.MovieId == m.Id) && !reviews.Any(r => r.MovieId == m.Id)
+                && m.Genres.Any(g => preferred.Contains(g.Id)))
+            .OrderByDescending(m => m.Genres.Count(g => preferred.Contains(g.Id)))
+            .ThenByDescending(m => m.AverageRating).ThenByDescending(m => m.CreatedAt).ThenBy(m => m.Id)
+            .Take(150).ToListAsync(ct);
+        return candidates.Select(m => (Movie: m, Score: m.Genres.Sum(g => weights.GetValueOrDefault(g.Id))))
+            .Where(hit => hit.Score > 0).OrderByDescending(hit => hit.Score)
+            .Take(12).Select(hit => hit.Movie).ToArray();
+    }
 
     public void Remove(Movie movie) => _context.Movies.Remove(movie);
 }
