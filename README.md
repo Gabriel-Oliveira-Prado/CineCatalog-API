@@ -11,6 +11,10 @@
 
 **Backend do CineCatalog em ASP.NET Core 8, estruturado com DDD e arquitetura hexagonal.**
 
+![Ficha de A Odisseia na interface conectada à API pelo Docker Compose](docs/screenshots/filme.jpg)
+
+A ficha reúne os dados do filme, elenco, notas e comentários. A API também oferece busca por relevância, filtros de streaming por região, recomendações, listas privadas e um feed de avaliações. O catálogo e as imagens usam dados do TMDB.
+
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
 **Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
@@ -29,6 +33,8 @@ A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avali
 | `GET /api/me/feed?page=1` | Avaliações dos perfis seguidos, em páginas de 12, por data de edição ou publicação. |
 
 Ao criar ou editar uma avaliação, envie `hasSpoiler: true` para que o site oculte o texto até o leitor optar por vê-lo. O conteúdo da avaliação continua público.
+
+Cada perfil traz os quatro comentários mais recentes e `hasMoreComments`. Para continuar, use `GET /api/profiles/{id}/comments?page=2`. O resultado contém `items` e `hasNextPage`, sem depender do filtro de estrelas dos cartazes.
 
 ### Kafka opcional, sem chat
 
@@ -339,17 +345,18 @@ Use User Secrets em desenvolvimento e variáveis de ambiente/secret store em amb
 
 ## Docker
 
-O `docker-compose.yml` atual sobe **dois serviços**: SQL Server 2022 e a API.
+Por padrão o Compose inicia SQL Server 2022 e a API. O perfil `web` inclui a interface React no Nginx. Mantenha os dois repositórios em pastas irmãs e execute os comandos na raiz da API.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edite .env e substitua os três valores de exemplo.
-docker compose up --build
+docker compose -p cinecatalog --profile web up -d --build
+docker compose -p cinecatalog --profile web ps
 ```
 
 A API atende em `http://localhost:8080/api/Movies` e o SQL Server fica na rede interna. O Compose aguarda a verificação de saúde do banco antes de iniciar a API em Production.
 
-Para incluir a interface, mantenha o checkout de `CineCatalog.Web` ao lado deste repositório e execute `docker compose --profile web up --build`. Abra `http://localhost:8088`. O Nginx serve a SPA e encaminha `/api/` para o backend. Em implantação pública, configure HTTPS antes de habilitar login e informe o canal privado do controlador em `VITE_PRIVACY_EMAIL` no build da interface.
+Abra [a interface](http://localhost:8088) e confira [os filmes pelo proxy](http://localhost:8088/api/Movies). No Docker Desktop, os serviços aparecem no grupo **cinecatalog**. Para pausar sem apagar o volume, use `docker compose -p cinecatalog --profile web stop`. O banco do Docker é independente do LocalDB. Preserve as credenciais do volume e não versione o arquivo de ambiente. Em implantação pública, configure HTTPS e informe o canal de contato em `VITE_PRIVACY_EMAIL` no build da interface.
 
 ## Testes e CI
 
