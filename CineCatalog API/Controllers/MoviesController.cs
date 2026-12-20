@@ -6,7 +6,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
+using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Interfaces;
@@ -48,7 +48,7 @@ namespace CineCatalog_API.Controllers
         [HttpGet]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(PagedResult<MovieResponse>))]
-        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams, [FromServices] IMemoryCache cache)
+        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams, [FromServices] ICatalogCache cache)
         {
             int[]? highlights = null;
             if (!string.IsNullOrWhiteSpace(queryParams.Search))
@@ -57,28 +57,22 @@ namespace CineCatalog_API.Controllers
                 queryParams.Search = term;
                 // Guarda apenas IDs públicos, nunca a página ou as avaliações de um usuário.
                 var key = ("catalog-search", term.ToLowerInvariant());
-                if (!cache.TryGetValue(key, out highlights))
-                {
-                    highlights = await _movieCatalogSyncService.RefreshSearchAsync(term);
-                    if (highlights.Length > 0) cache.Set(key, highlights, TimeSpan.FromMinutes(10));
-                }
+                highlights = await cache.ReadAsync(key, TimeSpan.FromMinutes(10),
+                    () => _movieCatalogSyncService.RefreshSearchAsync(term), HttpContext.RequestAborted, local: false);
             }
 
             if (queryParams.ProviderId is int providerId)
             {
                 var platformKey = ("platform", providerId, queryParams.Search?.ToLowerInvariant());
-                if (!cache.TryGetValue(platformKey, out _))
+                try
                 {
-                    try
+                    await cache.ReadAsync(platformKey, TimeSpan.FromMinutes(10), async () =>
                     {
                         await _movieCatalogSyncService.RefreshPlatformAsync(providerId, highlights, HttpContext.RequestAborted);
-                        cache.Set(platformKey, true, TimeSpan.FromMinutes(10));
-                    }
-                    catch (ExternalCatalogUnavailableException)
-                    {
-                        // As ofertas locais continuam consultáveis mesmo sem o provedor.
-                    }
+                        return true;
+                    }, HttpContext.RequestAborted, local: false);
                 }
+                catch (ExternalCatalogUnavailableException) { /* Usa as ofertas locais. */ }
             }
 
             var userId = TryGetCurrentUserId();
@@ -104,14 +98,15 @@ namespace CineCatalog_API.Controllers
         }
 
         /// <summary>
-        /// Obtém a lista dos filmes mais populares e em alta na semana a partir do TMDb.
+        /// Lê o ranking local atualizado em segundo plano, sem consultar o TMDB durante a requisição.
         /// </summary>
         [HttpGet("trending")]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<MovieResponse>))]
-        public async Task<IActionResult> GetTrending()
+        public async Task<IActionResult> GetTrending([FromServices] IPopularCatalog popular,
+            [FromServices] ICatalogCache cache, CancellationToken ct)
         {
-            var result = await _movieCatalogSyncService.GetTrendingMoviesAsync();
+            var result = await cache.ReadAsync("popular", TimeSpan.FromMinutes(2), () => popular.ReadAsync(ct), ct);
             return Ok(result);
         }
 
@@ -136,9 +131,11 @@ namespace CineCatalog_API.Controllers
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(StreamingAvailabilityResponse))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetStreamingPlatforms([FromRoute] Guid id)
+        public async Task<IActionResult> GetStreamingPlatforms([FromRoute] Guid id,
+            [FromServices] ICatalogCache cache, CancellationToken ct)
         {
-            var availability = await _movieCatalogSyncService.GetStreamingAvailabilityAsync(id);
+            var availability = await cache.ReadAsync(("stream", id), TimeSpan.FromMinutes(10),
+                () => _movieCatalogSyncService.GetStreamingAvailabilityAsync(id), ct, local: false);
             return Ok(availability);
         }
 

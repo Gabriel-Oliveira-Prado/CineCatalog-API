@@ -56,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<IModeration, Moderation>();
         services.AddScoped<IScreenAccess, ScreenDirectory>();
         services.AddScoped<IMovieRepository, MovieRepository>();
+        services.AddSingleton<ICatalogCache, Catalog.CatalogCache>();
+        services.AddScoped<IPopularCatalog, Catalog.PopularCatalog>();
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<IReviewRepository, ReviewRepository>();
         services.AddScoped<IFavoriteRepository, FavoriteRepository>();
@@ -74,6 +76,12 @@ public static class DependencyInjection
             .GetSection(TmdbResilienceSettings.SectionName)
             .Get<TmdbResilienceSettings>() ?? new TmdbResilienceSettings();
         services.AddHttpClient<IExternalMovieCatalog, TmdbClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                MaxConnectionsPerServer = 8,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                AutomaticDecompression = System.Net.DecompressionMethods.All
+            })
             .AddTmdbResilienceHandler(resilienceSettings);
 
         AddAuthenticationAndAuthorization(services, jwtOptions);

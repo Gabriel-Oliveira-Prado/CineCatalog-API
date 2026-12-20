@@ -90,6 +90,12 @@ public class AuthenticationSecurityIntegrationTests
         db.Entry(user).Property(u => u.AccessLevel).CurrentValue = AccountLevel.Administrator;
         await db.SaveChangesAsync();
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var dashboard = await SendWithCookiesAsync(client, HttpMethod.Get, "/api/admin/overview", cookie);
+        dashboard.StatusCode.Should().Be(HttpStatusCode.OK);
+        var summary = await dashboard.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        summary.GetProperty("catalog").GetProperty("week").GetArrayLength().Should().Be(7);
+        summary.GetProperty("cache").GetProperty("hits").GetInt64().Should().BeGreaterThanOrEqualTo(0);
+        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/admin/audit", cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
         visitor!.Single(s=>s.Key=="activity").Allowed.Should().BeFalse();
         using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/screens",cookie);
         var screens = await response.Content.ReadFromJsonAsync<List<ScreenAccess>>();
@@ -106,6 +112,8 @@ public class AuthenticationSecurityIntegrationTests
         await db.SaveChangesAsync();
         (await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/users",cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await directory.ForSessionAsync(user.Id, default)).Single(s => s.Key == "admin").Visible.Should().BeFalse();
+        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/admin/audit", cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await SendWithCookiesAsync(client, HttpMethod.Get, "/api/admin/overview", cookie)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

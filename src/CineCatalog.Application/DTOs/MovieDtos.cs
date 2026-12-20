@@ -50,6 +50,12 @@ namespace CineCatalog_API.Application.DTOs
         public string? BackdropUrl { get; set; }
         public List<StreamingPlatformResponse> StreamingPlatforms { get; set; } = new List<StreamingPlatformResponse>();
         public int? CurrentUserReviewRating { get; set; }
+        public MovieResponse WithRating(int rating)
+        {
+            var copy = (MovieResponse)MemberwiseClone();
+            copy.CurrentUserReviewRating = rating;
+            return copy;
+        }
         public DateTime CreatedAt { get; set; }
         public List<GenreResponse> Genres { get; set; } = new List<GenreResponse>();
     }
@@ -88,7 +94,9 @@ namespace CineCatalog_API.Application.DTOs
         public string? Search { get; set; }
         [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue)]
         public int? ProviderId { get; set; }
+        [System.ComponentModel.DataAnnotations.MaxLength(120)]
         public string? Genre { get; set; }
+        [System.ComponentModel.DataAnnotations.MaxLength(150)]
         public string? Director { get; set; }
         public int? ReleaseYear { get; set; }
         public double? MinRating { get; set; }
@@ -106,6 +114,7 @@ namespace CineCatalog_API.Application.DTOs
             set => _pageSize = Math.Clamp(value, MinPageSize, MaxPageSize);
         }
 
+        [System.ComponentModel.DataAnnotations.MaxLength(32)]
         public string? SortBy { get; set; }
         public bool IsDescending { get; set; } = false;
     }

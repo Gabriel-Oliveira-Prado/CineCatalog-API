@@ -1,4 +1,8 @@
 using Hangfire;
+using CineCatalog_API.Application.Administration;
+using CineCatalog_API.Application.Services;
+using CineCatalog_API.Monitoring;
+using Microsoft.AspNetCore.ResponseCompression;
 using CineCatalog_API.Application.Ports;
 using Serilog;
 using CineCatalog_API.Application;
@@ -30,6 +34,10 @@ builder.Host.UseSerilog();
 // Registra os controladores HTTP antes de montar a aplicação.
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<AdminSession>();
+builder.Services.AddScoped<RefreshPopularCatalog>();
+builder.Services.AddSingleton<RequestStats>();
+builder.Services.AddResponseCompression();
 
 // Permite que apenas a origem configurada envie requisições com cookies.
 builder.Services.AddCors(options =>
@@ -48,6 +56,20 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
+    // Reserva capacidade para login e moderação mesmo durante picos de leitura.
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        HttpMethods.IsGet(context.Request.Method) &&
+        (context.Request.Path.StartsWithSegments("/api/movies") || context.Request.Path.StartsWithSegments("/api/films"))
+            ? RateLimitPartition.GetConcurrencyLimiter("catalog", _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = 48, QueueLimit = 64, QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            })
+            : RateLimitPartition.GetNoLimiter("other"));
+    options.OnRejected = (context, _) =>
+    {
+        context.HttpContext.Response.Headers.RetryAfter = "3";
+        return ValueTask.CompletedTask;
+    };
     options.AddPolicy("behavior",ctx=>RateLimitPartition.GetFixedWindowLimiter(ctx.Connection.RemoteIpAddress?.ToString() ?? "local",_=>new FixedWindowRateLimiterOptions{PermitLimit=100,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
     options.AddPolicy("auth-limiter", httpContext =>
     {
@@ -84,10 +106,10 @@ builder.Services.AddApplication(
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // O agendador compartilha o SQL Server, sem painel de tarefas exposto na Web.
-var indexEnabled = !builder.Environment.IsEnvironment("Testing")
-    && !string.IsNullOrWhiteSpace(builder.Configuration["Search:Url"])
+var scheduled = !builder.Environment.IsEnvironment("Testing");
+var indexEnabled = !string.IsNullOrWhiteSpace(builder.Configuration["Search:Url"])
     && !string.IsNullOrWhiteSpace(builder.Configuration["Search:Key"]);
-if (indexEnabled)
+if (scheduled)
 {
     builder.Services.AddHangfire(config => config
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
@@ -116,7 +138,10 @@ else
 }
 
 // Captura falhas antes dos demais componentes para padronizar as respostas de erro.
+app.Use(app.Services.GetRequiredService<RequestStats>().Observe);
 app.UseMiddleware<GlobalExceptionMiddleware>();
+app.UseWhen(c => c.Request.Path.StartsWithSegments("/api/films") || c.Request.Path.StartsWithSegments("/api/movies"),
+    branch => branch.UseResponseCompression());
 
 // Restringe incorporação, permissões e interpretação de conteúdo das respostas.
 app.Use(async (context, next) =>
@@ -155,6 +180,12 @@ if (!app.Environment.IsEnvironment("Testing"))
     try
     {
         await DbInitializer.InitializeAsync(services);
+        // Os populares são atualizados mesmo quando o índice de busca é opcional.
+        var scheduler = services.GetRequiredService<IRecurringJobManager>();
+        scheduler.AddOrUpdate<RefreshPopularCatalog>("catalog-popular",
+            task => task.RunAsync(CancellationToken.None), "*/30 * * * *");
+        services.GetRequiredService<IBackgroundJobClient>()
+            .Enqueue<RefreshPopularCatalog>(task => task.RunAsync(CancellationToken.None));
         if (indexEnabled)
         {
             var jobs = services.GetRequiredService<IRecurringJobManager>();

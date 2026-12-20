@@ -526,6 +526,31 @@ public sealed class DomainPersistenceTests
         manual.Movies.Single().Title.Should().Be("O Espetacular Homem-Aranha");
     }
 
+    [Fact]
+    public async Task Populares_preserva_ordem_e_generos_mesmo_apos_atualizacao_vazia()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        var first = CreateMovie(Guid.NewGuid(), now, "Estreia", genre);
+        var second = CreateMovie(Guid.NewGuid(), now.AddDays(-1), "Clássico", genre);
+        db.AddRange(first, second);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var ranking = new CineCatalog_API.Infrastructure.Catalog.PopularCatalog(db);
+        (await ranking.ReadAsync(default)).Select(x => x.Id).Should().Equal(first.Id, second.Id);
+        await ranking.PublishAsync(new[] { second.Id, first.Id }, now, default);
+        await ranking.PublishAsync(Array.Empty<Guid>(), now.AddHours(1), default);
+        db.ChangeTracker.Clear();
+        var result = await ranking.ReadAsync(default);
+        result.Select(x => x.Id).Should().Equal(second.Id, first.Id);
+        result.Should().OnlyContain(x => x.Genres.Count == 1);
+    }
+
     private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie", Genre? genre = null)
     {
         var metadata = MovieMetadata.ForManual(

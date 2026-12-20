@@ -24,6 +24,12 @@ public sealed class ReviewRepository : IReviewRepository
             .ToListAsync();
     }
 
+    public Task<Dictionary<Guid, int>> RatingsAsync(Guid userId, Guid[] movieIds) =>
+        _context.Reviews.AsNoTracking()
+            .Where(r => r.UserId == userId && movieIds.Contains(r.MovieId))
+            .Select(r => new { r.MovieId, r.Rating })
+            .ToDictionaryAsync(r => r.MovieId, r => r.Rating.Value);
+
     public async Task<PagedResult<ReviewActivity>> GetActivityAsync(Guid userId, int page, int size)
     {
         var owned = _context.Reviews.AsNoTracking().Where(review => review.UserId == userId);

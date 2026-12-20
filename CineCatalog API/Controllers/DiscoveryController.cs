@@ -7,13 +7,12 @@ using CineCatalog_API.Application.Models;
 using CineCatalog_API.Application.Ports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace CineCatalog_API.Controllers;
 
 [ApiController, Route("api/movies")]
 public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieCatalog catalog,
-    IMovieCatalogSyncService sync, IMemoryCache cache) : ControllerBase
+    IMovieCatalogSyncService sync, ICatalogCache cache) : ControllerBase
 {
     private sealed record Preview(string Id, string Title, string? ImageUrl, int ReleaseYear, bool Current = false);
 
@@ -32,11 +31,8 @@ public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieC
         IReadOnlyList<ExternalMovieReference> remote = [];
         try
         {
-            remote = await cache.GetOrCreateAsync(("suggestions", term.ToLowerInvariant()), entry =>
-            {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(3);
-                return catalog.SuggestAsync(term, ct);
-            }) ?? [];
+            remote = await cache.ReadAsync(("suggestions", term.ToLowerInvariant()), TimeSpan.FromMinutes(3),
+                () => catalog.SuggestAsync(term, ct), ct, local: false);
         }
         catch (ExternalCatalogUnavailableException) { /* Mantém a busca local. */ }
 
@@ -55,7 +51,9 @@ public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieC
     }
 
     [HttpGet("external/{externalId:int:min(1)}"), AllowAnonymous]
-    public async Task<IActionResult> Resolve(int externalId) => Ok(new { id = await sync.ResolveAsync(externalId) });
+    public async Task<IActionResult> Resolve(int externalId) =>
+        Ok(new { id = await cache.ReadAsync(("external", externalId), TimeSpan.FromMinutes(2),
+            () => sync.ResolveAsync(externalId), HttpContext.RequestAborted) });
 
     [HttpGet("{id:guid}/collection"), AllowAnonymous]
     public async Task<IActionResult> Collection(Guid id, CancellationToken ct)
@@ -63,22 +61,16 @@ public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieC
         var movie = await movies.GetByIdAsync(id);
         if (movie is null) return NotFound();
         if (movie.ExternalCatalogId is not int external) return NoContent();
-        var series = await cache.GetOrCreateAsync(("collection", external), entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(6);
-            return catalog.GetSeriesAsync(external, ct);
-        });
+        var series = await cache.ReadAsync(("collection", external), TimeSpan.FromHours(6),
+            () => catalog.GetSeriesAsync(external, ct), ct, local: false);
         if (series is null || series.Parts.Count < 2) return NoContent();
         return Ok(new { series.Name, items = series.Parts.Select(m => FromExternal(m, external)) });
     }
 
     [HttpGet("platforms"), AllowAnonymous]
     public async Task<IActionResult> Platforms(CancellationToken ct) =>
-        Ok(await cache.GetOrCreateAsync("streaming-providers", entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
-            return catalog.GetPlatformsAsync(ct);
-        }));
+        Ok(await cache.ReadAsync("streaming-providers", TimeSpan.FromHours(12),
+            () => catalog.GetPlatformsAsync(ct), ct, local: false));
 
     [HttpGet("recommendations"), Authorize, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Recommendations(CancellationToken ct)

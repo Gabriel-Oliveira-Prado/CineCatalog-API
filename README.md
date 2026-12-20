@@ -11,7 +11,7 @@
 
 **Backend do CineCatalog em ASP.NET Core 8, estruturado com DDD e arquitetura hexagonal.**
 
-![Ficha de A Odisseia na interface conectada à API pelo Docker Compose](docs/screenshots/filme.jpg)
+<img src="docs/screenshots/filme.jpg" width="100%" alt="Ficha de filme na interface conectada à API pelo Docker Compose" />
 
 A ficha reúne os dados do filme, elenco, notas e comentários. A API também oferece busca por relevância, filtros de streaming por região, recomendações, listas privadas e um feed de avaliações. O catálogo e as imagens usam dados do TMDB.
 
@@ -59,6 +59,8 @@ O histórico privado está em `GET /api/me/activity?page=1` (20 registros); `POS
 - [Modelo de domínio](#modelo-de-domínio)
 - [Funcionalidades e regras](#funcionalidades-e-regras)
 - [Autenticação e segurança](#autenticação-e-segurança)
+- [Administração e comunidade](#administração-e-comunidade)
+- [Cache e atualização automática](#cache-e-atualização-automática)
 - [Endpoints](#endpoints)
 - [Catálogo externo e resiliência](#catálogo-externo-e-resiliência)
 - [Banco, migrações e seed](#banco-migrações-e-seed)
@@ -206,11 +208,17 @@ Somente um operador do banco deve alterar o nível, após conferir o ID da conta
 | GET /api/films/{id} | Ficha sem carregar todas as avaliações. |
 | GET /api/films/{id}/reviews?number=1 | Quatro avaliações por página, priorizando a do titular. |
 | POST /api/reports/{reviewId} | Denúncia autenticada de comentário de terceiro: Spam, Ofensa, Spoiler ou Outro. |
-| GET /api/admin/{section}?page=1&q= | Fila ou busca paginada em reports, comments, movies e users. |
-| PUT /api/admin/users/{id} | Suspender ou reativar uma conta comum. A suspensão encerra a sessão. |
+| GET /api/admin/overview | Contas, suspensões, filmes, comentários, denúncias, atividade dos últimos sete dias (UTC), sincronização e métricas. |
+| GET /api/admin/{section}?page=1&q= | Busca em reports, comments, movies, users ou audit, 12 por página. Em users, filter aceita active, suspended ou admin. |
+| PUT /api/admin/users/{id} | Suspender ou reativar uma conta comum. Suspender encerra a sessão e exige um motivo de 3 a 180 caracteres. |
+| DELETE /api/admin/users/{id}/session | Encerrar a sessão sem suspender o acesso. |
 | PUT /api/admin/movies/{id} | Corrigir a sinopse. |
 | PUT /api/admin/reports/{id}/resolve | Arquivar uma denúncia. |
 | DELETE /api/admin/comments/{reviewId} | Apagar o texto preservando a nota e encerrando denúncias relacionadas. |
+
+O módulo de administração protege a própria conta e outras contas administrativas. A migração `CatalogRefreshAndAudit` inclui a trilha de auditoria. A alteração e seu evento são gravados no mesmo `SaveChanges`: responsável, operação, ID do alvo, data UTC e motivo quando informado. A trilha não copia o texto removido, credenciais ou tokens. Não inclua dados pessoais no motivo. O histórico começa com a instalação da migração.
+
+O painel consulta o resumo a cada minuto. A API contabiliza requisições, duração média, erros 5xx e respostas 429 por processo. Esses contadores e os do cache recomeçam no reinício; o histórico administrativo e a posição dos populares permanecem no SQL Server.
 
 ### Busca inteligente e dados legados
 
@@ -246,7 +254,7 @@ Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swa
 | Método | Rota | Acesso | Descrição |
 |---|---|---|---|
 | `GET` | `/` | Público | Lista paginada com busca, filtros e ordenação |
-| `GET` | `/trending` | Público | Obtém e importa filmes em alta do catálogo externo |
+| `GET` | `/trending` | Público | Lê os populares já sincronizados, sem esperar pelo TMDB |
 | `GET` | `/{id}` | Público | Retorna detalhes e avaliações do filme |
 | `GET` | `/{id}/streaming-platforms` | Público | Ofertas por região, com modalidade, link e fonte. Se a consulta externa falhar, usa as ofertas salvas ou responde 503 quando não houver registros. |
 | `POST` | `/` | Admin | Cria manualmente um filme |
@@ -290,6 +298,35 @@ Parâmetros de `GET /api/Movies`:
 | `GET` | `/` | JWT | Lista favoritos do usuário atual |
 | `POST` | `/{movieId}` | JWT | Adiciona o filme aos favoritos |
 | `DELETE` | `/{movieId}` | JWT | Remove o filme dos favoritos |
+
+## Cache e atualização automática
+
+**Em alta** não depende de uma chamada externa para abrir. Na inicialização e a cada 30 minutos, o [Hangfire](https://docs.hangfire.io/en/latest/background-methods/performing-recurrent-tasks.html) executa `RefreshPopularCatalog`, mesmo sem Meilisearch. O serviço consulta os [populares do TMDB](https://developer.themoviedb.org/reference/movie-popular-list), importa os títulos ausentes e publica até 12 posições em `PopularMovies`. Uma estreia entra quando aparecer nessa seleção, não necessariamente no dia do lançamento. A API e o SQL precisam estar em execução, com credenciais válidas do provedor.
+
+Uma falha ou lista vazia preserva o ranking anterior. Se só algumas fichas chegarem, as posições livres são preenchidas com o ranking anterior. Sem nenhuma sincronização, a leitura recorre ao acervo local por quantidade de avaliações e data de cadastro. A hora da última publicação aparece no painel.
+
+### O que fica no cache
+
+A aplicação define as portas `ICatalogCache` e `IPopularCatalog`. A infraestrutura implementa o [cache sob demanda](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) em memória e o ranking persistente com EF Core. O domínio não depende do provedor nem do agendador.
+
+| Dados reutilizados | Prazo máximo |
+| --- | --- |
+| Página pública por busca, filtros, ordenação e paginação | 60 segundos |
+| Populares e ficha sem comentários | 2 minutos |
+| Sugestões externas | 3 minutos |
+| IDs de busca, atualização por plataforma e disponibilidade | 10 minutos |
+| Franquias e elenco | 6 horas |
+| Diretório de plataformas | 12 horas |
+
+1. Na primeira leitura, a API busca os dados. Leituras simultâneas da mesma chave aguardam o primeiro resultado. Exceções não são armazenadas. Listas externas vazias e respostas externas nulas expiram em 20 segundos.
+2. Após gravar filmes, gêneros, avaliações ou posições do ranking, a API muda a versão do cache local. Mesmo uma leitura antiga que terminar depois da gravação não alimenta a versão nova. Os dados externos têm prazo próprio.
+3. O catálogo consulta notas pessoais apenas para os IDs da página e aplica as notas em cópias. Sessões, recomendações, comentários e perfis não são compartilhados nesse cache.
+
+O cache comporta 512 entradas por processo e usa 128 travas fixas para agrupar leituras. Em múltiplas réplicas a invalidação não se propaga entre processos; use invalidação compartilhada se precisar de consistência imediata. O painel separa acertos, consultas à origem e leituras agrupadas.
+
+### Picos de leitura
+
+O [limitador de concorrência](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-8.0) admite até 48 requisições GET simultâneas em conjunto para `/api/movies` e `/api/films`. Outras 64 podem aguardar em ordem de chegada. Ao esgotar a fila, a API responde 429 com `Retry-After: 3`. O cliente do TMDB limita as conexões por servidor a oito. São valores iniciais por instância: acompanhe latência, 429 e 5xx antes de dimensionar para produção.
 
 ## Catálogo externo e resiliência
 

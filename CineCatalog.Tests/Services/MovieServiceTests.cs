@@ -35,6 +35,33 @@ public sealed class MovieServiceTests
     }
 
     [Fact]
+    public async Task Pagina_compartilhada_nao_repassa_a_nota_pessoal_a_outro_visitante()
+    {
+        using var cache = new CineCatalog_API.Infrastructure.Catalog.CatalogCache();
+        var service = new MovieService(_movieRepository.Object, _genreRepository.Object, _reviewRepository.Object,
+            _userRepository.Object, _unitOfWork.Object, _clock.Object, cache);
+        var query = new MovieQueryParameters();
+        var movie = CreateMovie(Guid.NewGuid());
+        var viewer = Guid.NewGuid();
+        _movieRepository.Setup(r => r.GetFilteredAndPaginatedAsync(null, null, null, null, null, null,
+                query.PageNumber, query.PageSize, query.SortBy, query.IsDescending, null, null))
+            .ReturnsAsync(((IReadOnlyList<Movie>)new[] { movie }, 1));
+        _reviewRepository.Setup(r => r.RatingsAsync(viewer, It.IsAny<Guid[]>()))
+            .ReturnsAsync(new Dictionary<Guid, int> { [movie.Id] = 5 });
+        _reviewRepository.Setup(r => r.RatingsAsync(It.Is<Guid>(id => id != viewer), It.IsAny<Guid[]>()))
+            .ReturnsAsync(new Dictionary<Guid, int> { [movie.Id] = 2 });
+
+        var first = await service.GetFilteredAndPaginatedAsync(query, viewer);
+        var second = await service.GetFilteredAndPaginatedAsync(query, Guid.NewGuid());
+        var anonymous = await service.GetFilteredAndPaginatedAsync(query);
+        first.Items.Single().CurrentUserReviewRating.Should().Be(5);
+        second.Items.Single().CurrentUserReviewRating.Should().Be(2);
+        anonymous.Items.Single().CurrentUserReviewRating.Should().BeNull();
+        cache.Stats.Misses.Should().Be(1);
+        cache.Stats.Hits.Should().Be(2);
+    }
+
+    [Fact]
     public async Task AddReviewAsync_ShouldAddReviewAndUpdateMovieRating_WhenValid()
     {
         var movieId = Guid.NewGuid();

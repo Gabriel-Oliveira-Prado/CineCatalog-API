@@ -47,6 +47,7 @@ services:
         VITE_PRIVACY_EMAIL: ${VITE_PRIVACY_EMAIL:-}
     ports:
       - "127.0.0.1:8088:8080"
+      - "[::1]:8088:8080"
     depends_on:
       - api
 

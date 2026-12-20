@@ -18,6 +18,7 @@ public sealed class MovieService : IMovieService
     private readonly IUserRepository _userRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IClock _clock;
+    private readonly ICatalogCache? _cache;
 
     public MovieService(
         IMovieRepository movieRepository,
@@ -25,7 +26,7 @@ public sealed class MovieService : IMovieService
         IReviewRepository reviewRepository,
         IUserRepository userRepository,
         IUnitOfWork unitOfWork,
-        IClock clock)
+        IClock clock, ICatalogCache? cache = null)
     {
         _movieRepository = movieRepository;
         _genreRepository = genreRepository;
@@ -33,6 +34,7 @@ public sealed class MovieService : IMovieService
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
         _clock = clock;
+        _cache = cache;
     }
 
     public async Task<MovieDetailResponse> CreateAsync(MovieCreateRequest request)
@@ -56,37 +58,25 @@ public sealed class MovieService : IMovieService
         Guid? userId = null,
         int[]? highlights = null)
     {
-        var (movies, totalCount) = await _movieRepository.GetFilteredAndPaginatedAsync(
-            queryParams.Search,
-            queryParams.Genre,
-            queryParams.Director,
-            queryParams.ReleaseYear,
-            queryParams.MinRating,
-            queryParams.MinDuration,
-            queryParams.PageNumber,
-            queryParams.PageSize,
-            queryParams.SortBy,
-            queryParams.IsDescending,
-            highlights,
-            queryParams.ProviderId);
-
-        var responses = movies.Select(EntityMapper.ToResponse).ToList();
-        if (userId.HasValue && responses.Count > 0)
+        var q = queryParams;
+        async Task<PagedResult<MovieResponse>> LoadPage()
         {
-            var reviewsByMovie = (await _reviewRepository.GetByUserIdAsync(userId.Value))
-                .GroupBy(review => review.MovieId)
-                .ToDictionary(group => group.Key, group => group.First().Rating.Value);
-
-            foreach (var movie in responses)
-            {
-                if (reviewsByMovie.TryGetValue(movie.Id, out var rating))
-                {
-                    movie.CurrentUserReviewRating = rating;
-                }
-            }
+            var (movies, total) = await _movieRepository.GetFilteredAndPaginatedAsync(
+                q.Search, q.Genre, q.Director, q.ReleaseYear, q.MinRating, q.MinDuration, q.PageNumber,
+                q.PageSize, q.SortBy, q.IsDescending, highlights, q.ProviderId);
+            return new(movies.Select(EntityMapper.ToResponse).ToList(), total, q.PageNumber, q.PageSize);
         }
 
-        return new PagedResult<MovieResponse>(responses, totalCount, queryParams.PageNumber, queryParams.PageSize);
+        var key = (q.Search, q.Genre, q.Director, q.ReleaseYear, q.MinRating, q.MinDuration, q.PageNumber,
+            q.PageSize, q.SortBy, q.IsDescending, q.ProviderId, string.Join(",", highlights ?? []));
+        var result = _cache is null ? await LoadPage()
+            : await _cache.ReadAsync(key, TimeSpan.FromSeconds(60), LoadPage);
+        if (userId is not Guid viewer || !result.Items.Any()) return result;
+
+        // A página compartilhada é pública. As notas pessoais são aplicadas apenas em cópias.
+        var ratings = await _reviewRepository.RatingsAsync(viewer, result.Items.Select(m => m.Id).ToArray());
+        var personal = result.Items.Select(m => ratings.TryGetValue(m.Id, out var rating) ? m.WithRating(rating) : m);
+        return new(personal.ToList(), result.TotalCount, result.PageNumber, result.PageSize);
     }
 
     public async Task<MovieDetailResponse> GetByIdAsync(Guid id)

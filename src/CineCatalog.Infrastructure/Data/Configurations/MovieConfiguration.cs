@@ -15,6 +15,7 @@ public sealed class MovieConfiguration : IEntityTypeConfiguration<Movie>
         builder.HasKey(movie => movie.Id);
         builder.Property(movie => movie.Title).IsRequired().HasMaxLength(200);
         builder.HasIndex(movie => movie.Title);
+        builder.HasIndex(movie => new { movie.CreatedAt, movie.Id }).IsDescending(true, false);
 
         builder.Property(movie => movie.ExternalCatalogId).HasColumnName("TmdbId");
         builder.HasIndex(movie => movie.ExternalCatalogId)

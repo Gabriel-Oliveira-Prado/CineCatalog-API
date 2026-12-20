@@ -2,6 +2,7 @@ using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
+using CineCatalog_API.Infrastructure.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -23,6 +24,8 @@ public sealed class ReportConfiguration : IEntityTypeConfiguration<ReviewReport>
     public void Configure(EntityTypeBuilder<ReviewReport> b)
     {
         b.ToTable("ReviewReports");
+        b.HasIndex(x => new { x.Resolved, x.CreatedAt });
+        b.Property(x => x.Resolved).IsConcurrencyToken();
         b.HasIndex(x => new { x.ReviewId, x.ReporterId }).IsUnique();
         b.Property(x => x.Reason).HasMaxLength(32);
         b.HasOne<User>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.NoAction);
@@ -33,35 +36,83 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
 {
     private DbSet<ReviewReport> Reports => db.Set<ReviewReport>();
 
-    public async Task<AdminPage> ListAsync(string section, string search, int page, CancellationToken ct)
+    public async Task<AdminOverview> OverviewAsync(CancellationToken ct)
+    {
+        var start = DateTime.UtcNow.Date.AddDays(-6);
+        var reviews = await db.Reviews.Where(x => x.CreatedAt >= start).GroupBy(x => x.CreatedAt.Date)
+            .Select(g => new { Day = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Day, x => x.Count, ct);
+        var users = await db.Users.Where(x => x.CreatedAt >= start).GroupBy(x => x.CreatedAt.Date)
+            .Select(g => new { Day = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Day, x => x.Count, ct);
+        var days = Enumerable.Range(0, 7).Select(i => start.AddDays(i))
+            .Select(d => new ActivityDay(d, reviews.GetValueOrDefault(d), users.GetValueOrDefault(d))).ToList();
+        return new(await db.Users.CountAsync(ct), await db.Users.CountAsync(x => !x.IsActive, ct),
+            await db.Movies.CountAsync(ct), await db.Reviews.CountAsync(x => x.Comment != "", ct),
+            await Reports.CountAsync(x => !x.Resolved, ct),
+            await db.Set<PopularMovie>().MaxAsync(x => (DateTime?)x.UpdatedAt, ct), days);
+    }
+
+    public async Task<AdminPage> ListAsync(string section, string search, int page, string? filter, CancellationToken ct)
     {
         const int size = 12;
         if (page is < 1 or > 100000 || search.Length > 100) throw new BadRequestException("Filtro inválido.");
         // A projeção não expõe e-mails, tokens, hashes ou dados do denunciante.
         IQueryable<AdminItem> rows = section switch
         {
-            "users" => db.Users.Where(x => x.Name.Contains(search)).OrderBy(x => x.Name).ThenBy(x => x.Id)
-                .Select(x => new AdminItem(x.Id, x.Name, null, x.IsActive, null, null)),
-            "movies" => db.Movies.Where(x => x.Title.Contains(search)).OrderBy(x => x.Title).ThenBy(x => x.Id)
-                .Select(x => new AdminItem(x.Id, x.Title, x.Synopsis, true, null, null)),
-            "comments" => db.Reviews.Where(x => x.Comment != "" && (x.Movie.Title.Contains(search) || x.User.Name.Contains(search)))
+            "users" => db.Users.Where(x => x.Name.Contains(search))
+                .Where(x => filter == "admin" ? x.AccessLevel == AccountLevel.Administrator :
+                    filter == "suspended" ? !x.IsActive : filter != "active" || x.IsActive)
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
-                .Select(x => new AdminItem(x.Id, x.Movie.Title + " · " + x.User.Name, x.Comment, true, x.Id, null)),
-            "reports" => Reports.Where(x => !x.Resolved && (x.Review.Movie.Title.Contains(search) || x.Review.User.Name.Contains(search)))
+                .Select(x => new AdminItem(x.Id, x.Name, null, x.IsActive, null, null, x.CreatedAt, x.AvatarUrl,
+                    x.AccessLevel == AccountLevel.Administrator ? "Administrador" : "Membro",
+                    x.AccessLevel == AccountLevel.Administrator, null)),
+            "movies" => db.Movies.Where(x => x.Title.Contains(search)).OrderBy(x => x.Title).ThenBy(x => x.Id)
+                .Select(x => new AdminItem(x.Id, x.Title, x.Synopsis, true, null, null, x.CreatedAt, x.ImageUrl,
+                    x.Director, false, null)),
+            "comments" => db.Reviews.Where(x => x.Comment != "" && (x.Movie.Title.Contains(search)
+                    || x.User.Name.Contains(search) || x.Comment.Contains(search)))
+                .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
+                .Select(x => new AdminItem(x.Id, x.Movie.Title + " · " + x.User.Name, x.Comment, true, x.Id, null,
+                    x.CreatedAt, x.Movie.ImageUrl, x.HasSpoiler ? "Spoiler" : null, false, x.MovieId)),
+            "reports" => Reports.Where(x => x.Resolved == (filter == "closed")
+                    && (x.Review.Movie.Title.Contains(search) || x.Review.User.Name.Contains(search)))
                 .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
-                .Select(x => new AdminItem(x.Id, x.Review.Movie.Title + " · " + x.Review.User.Name, x.Review.Comment, true, x.ReviewId, x.Reason)),
+                .Select(x => new AdminItem(x.Id, x.Review.Movie.Title + " · " + x.Review.User.Name,
+                    x.Review.Comment, !x.Resolved, x.ReviewId, x.Reason, x.CreatedAt, x.Review.Movie.ImageUrl,
+                    x.Resolved ? "Encerrada" : "Pendente", false, x.Review.MovieId)),
+            "audit" => from entry in db.Set<AdminEvent>()
+                join actor in db.Users on entry.ActorId equals actor.Id into authors
+                from author in authors.DefaultIfEmpty()
+                where entry.Operation.Contains(search) || author.Name.Contains(search)
+                    || entry.TargetId.ToString().Contains(search)
+                orderby entry.CreatedAt descending, entry.Id
+                select new AdminItem(entry.Id, entry.Operation, null, false, null, entry.Reason, entry.CreatedAt,
+                    null, author.Name ?? "Conta excluída", true, entry.TargetId),
             _ => throw new BadRequestException("Seção inválida.")
         };
         var items = await rows.Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
         return new(items.Take(size).ToList(), items.Count > size);
     }
 
-    public async Task SetActiveAsync(Guid actor, Guid user, bool active, CancellationToken ct)
+    private async Task<User> ManageableUser(Guid actor, Guid user, CancellationToken ct)
     {
         var target = await db.Users.SingleOrDefaultAsync(x => x.Id == user, ct)
             ?? throw new NotFoundException("Conta não encontrada.");
         if (actor == user || target.AccessLevel == AccountLevel.Administrator)
             throw new ForbiddenException("Não é possível alterar uma conta administrativa.");
+        return target;
+    }
+
+    public async Task EndSessionAsync(Guid actor, Guid user, CancellationToken ct)
+    {
+        var target = await ManageableUser(actor, user, ct);
+        target.RevokeSession(DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SetActiveAsync(Guid actor, Guid user, bool active, CancellationToken ct)
+    {
+        var target = await ManageableUser(actor, user, ct);
+        if (active == target.IsActive) throw new ConflictException("A conta já está neste estado.");
         target.SetActive(active, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
     }

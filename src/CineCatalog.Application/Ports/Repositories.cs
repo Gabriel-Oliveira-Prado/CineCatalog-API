@@ -63,6 +63,7 @@ public interface IReviewRepository
 {
     Task<PagedResult<ReviewActivity>> GetActivityAsync(Guid userId, int page, int size);
     Task<IReadOnlyList<Review>> GetByUserIdAsync(Guid userId);
+    Task<Dictionary<Guid, int>> RatingsAsync(Guid userId, Guid[] movieIds);
     Task<IReadOnlyList<Review>> GetByMovieIdAsync(Guid movieId);
 }
 

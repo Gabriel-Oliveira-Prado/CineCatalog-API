@@ -8,10 +8,11 @@ namespace CineCatalog_API.Controllers;
 
 // Mantém a rota antiga para consumidores que ainda esperam a lista completa.
 [ApiController, AllowAnonymous, Route("api/films/{id:guid}")]
-public sealed class FilmPageController(IFilmPage page) : ControllerBase
+public sealed class FilmPageController(IFilmPage page, ICatalogCache cache) : ControllerBase
 {
     [HttpGet]
-    public Task<MovieDetailResponse> Details(Guid id, CancellationToken ct) => page.DetailsAsync(id, ct);
+    public Task<MovieDetailResponse> Details(Guid id, CancellationToken ct) =>
+        cache.ReadAsync(("film", id), TimeSpan.FromMinutes(2), () => page.DetailsAsync(id, ct), ct);
 
     [HttpGet("reviews"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public Task<List<ReviewResponse>> Reviews(Guid id, CancellationToken ct, int number = 1) =>

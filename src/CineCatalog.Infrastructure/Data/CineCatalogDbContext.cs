@@ -1,4 +1,6 @@
 using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Administration;
+using CineCatalog_API.Infrastructure.Administration;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
 using Microsoft.Data.SqlClient;
@@ -8,9 +10,19 @@ namespace CineCatalog_API.Infrastructure.Data
 {
     public class CineCatalogDbContext : DbContext, IUnitOfWork
     {
-        public CineCatalogDbContext(DbContextOptions<CineCatalogDbContext> options) : base(options)
+        private readonly ICatalogCache? _catalog;
+
+        private readonly AdminSession? _admin;
+        public CineCatalogDbContext(DbContextOptions<CineCatalogDbContext> options, ICatalogCache? catalog = null,
+            AdminSession? admin = null) : base(options)
         {
+            _catalog = catalog;
+            _admin = admin;
         }
+
+        private bool CatalogChanged() => _catalog != null && ChangeTracker.Entries().Any(e =>
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted &&
+            e.Entity is Movie or Genre or Review or Catalog.PopularMovie);
 
         public DbSet<User> Users => Set<User>();
         public DbSet<Movie> Movies => Set<Movie>();
@@ -29,7 +41,11 @@ namespace CineCatalog_API.Infrastructure.Data
             try
             {
                 Repositories.AccountActivity.Capture(this);
-                return base.SaveChanges(acceptAllChangesOnSuccess);
+                AdminAudit.Capture(this, _admin);
+                var invalidate = CatalogChanged();
+                var written = base.SaveChanges(acceptAllChangesOnSuccess);
+                if (invalidate && written > 0) _catalog!.Invalidate();
+                return written;
             }
             catch (DbUpdateConcurrencyException exception)
             {
@@ -53,7 +69,11 @@ namespace CineCatalog_API.Infrastructure.Data
             try
             {
                 Repositories.AccountActivity.Capture(this);
-                return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                AdminAudit.Capture(this, _admin);
+                var invalidate = CatalogChanged();
+                var written = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                if (invalidate && written > 0) _catalog!.Invalidate();
+                return written;
             }
             catch (DbUpdateConcurrencyException exception)
             {

@@ -30,8 +30,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.SessionExpiresAt).HasColumnName("RefreshTokenExpiry");
         builder.Property(user => user.CreatedAt).IsRequired();
         builder.Property(user => user.UpdatedAt).IsRequired();
-        builder.Property(user => user.IsActive).IsRequired();
+        builder.Property(user => user.IsActive).IsRequired().IsConcurrencyToken();
         builder.Property(user => user.AccessLevel)
+            .IsConcurrencyToken()
             .HasDefaultValue(AccountLevel.Standard)
             .HasSentinel(AccountLevel.Standard)
             .IsRequired();

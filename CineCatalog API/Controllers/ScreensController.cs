@@ -23,6 +23,8 @@ public sealed class RequiresScreenAttribute(string key) : Attribute, IAsyncAutho
         if (!Guid.TryParse(ctx.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier),out var id))
         { ctx.Result=new UnauthorizedResult(); return; }
         var rules=ctx.HttpContext.RequestServices.GetRequiredService<IScreenAccess>();
-        if (!await rules.AllowsAsync(id,key,ctx.HttpContext.RequestAborted)) ctx.Result=new ForbidResult();
+        if (!await rules.AllowsAsync(id,key,ctx.HttpContext.RequestAborted)) { ctx.Result=new ForbidResult(); return; }
+        if (key == "admin")
+            ctx.HttpContext.RequestServices.GetRequiredService<CineCatalog_API.Application.Administration.AdminSession>().Authorize(id);
     }
 }
