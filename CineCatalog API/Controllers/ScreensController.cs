@@ -16,7 +16,7 @@ public sealed class ScreensController(IScreenAccess access) : ControllerBase
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
-public sealed class RequiresScreenAttribute(string key) : Attribute, IAsyncAuthorizationFilter
+public sealed class RequiresScreenAttribute(string key, bool team = false) : Attribute, IAsyncAuthorizationFilter
 {
     public async Task OnAuthorizationAsync(AuthorizationFilterContext ctx)
     {
@@ -25,6 +25,12 @@ public sealed class RequiresScreenAttribute(string key) : Attribute, IAsyncAutho
         var rules=ctx.HttpContext.RequestServices.GetRequiredService<IScreenAccess>();
         if (!await rules.AllowsAsync(id,key,ctx.HttpContext.RequestAborted)) { ctx.Result=new ForbidResult(); return; }
         if (key == "admin")
-            ctx.HttpContext.RequestServices.GetRequiredService<CineCatalog_API.Application.Administration.AdminSession>().Authorize(id);
+        {
+            var level = await rules.LevelAsync(id,ctx.HttpContext.RequestAborted);
+            if (level != CineCatalog_API.Domain.Entities.AccountLevel.Administrator &&
+                !(team && level is CineCatalog_API.Domain.Entities.AccountLevel.Support or CineCatalog_API.Domain.Entities.AccountLevel.Moderator))
+            { ctx.Result = new ForbidResult(); return; }
+            ctx.HttpContext.RequestServices.GetRequiredService<CineCatalog_API.Application.Administration.AdminSession>().Authorize(id,level);
+        }
     }
 }

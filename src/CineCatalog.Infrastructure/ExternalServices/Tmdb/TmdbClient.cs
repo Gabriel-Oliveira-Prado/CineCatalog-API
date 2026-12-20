@@ -114,8 +114,9 @@ public sealed partial class TmdbClient : IExternalMovieCatalog
 
             var releaseYear = ParseReleaseYear(details.ReleaseDate);
             var genreNames = details.Genres.Select(genre => genre.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
-            var genresText = genreNames.Count > 0 ? string.Join(", ", genreNames) : "gênero não informado";
-            var synopsis = $"Acompanhe a história desta produção de {genresText.ToLowerInvariant()} que conta com direção de {director} e grande elenco incluindo {cast}. Lançado originalmente no ano de {releaseYear}.";
+            var overview = details.Overview?.Trim();
+            var synopsis = string.IsNullOrEmpty(overview) ? "Sinopse indisponível em português."
+                : overview.Length > 4000 ? overview[..3999] + "…" : overview;
             var description = synopsis.Length > 200 ? synopsis[..197] + "..." : synopsis;
 
             return new ExternalMovieDetails(
@@ -132,7 +133,7 @@ public sealed partial class TmdbClient : IExternalMovieCatalog
                 synopsis,
                 GetCertification(details.ReleaseDates),
                 genreNames,
-                details.Providers is null ? null : MapAvailability(details.Providers, details.Title).Offers);
+                details.Providers is null ? null : MapAvailability(details.Providers, details.Title).Offers, details.Popularity);
         }
         catch (Exception exception) when (IsExternalApiFailure(exception))
         {

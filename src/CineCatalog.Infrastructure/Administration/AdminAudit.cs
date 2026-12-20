@@ -25,6 +25,8 @@ internal static class AdminAudit
             };
             var (target, operation) = entry.Entity switch
             {
+                User u when entry.Property(nameof(User.AccessLevel)).IsModified =>
+                    (u.Id, $"Função alterada para {u.AccessLevel}"),
                 User u when entry.Property(nameof(User.IsActive)).IsModified =>
                     (u.Id, u.IsActive ? "Conta reativada" : "Conta suspensa"),
                 User u => (u.Id, "Sessão encerrada"),

@@ -69,6 +69,35 @@ public class AuthenticationSecurityIntegrationTests
     }
 
     [Fact]
+    public async Task Team_permissions_are_checked_by_the_API_on_each_request()
+    {
+        await using var factory = CreateFactory();
+        using var client = CreateClient(factory);
+        var account = await RegisterAsync(client);
+        using var login = await LoginAsync(client, account.Email, account.Password);
+        var cookie = CreateCookieHeader(GetSetCookies(login));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CineCatalogDbContext>();
+        var user = await db.Users.SingleAsync();
+        foreach (var level in new[] { AccountLevel.Moderator,AccountLevel.Support,AccountLevel.Administrator })
+        {
+            db.Entry(user).Property(u => u.AccessLevel).CurrentValue = level;
+            await db.SaveChangesAsync();
+            async Task Check(string path,bool allowed)
+            {
+                using var response = await SendWithCookiesAsync(client,HttpMethod.Get,"/api/admin/"+path,cookie);
+                response.StatusCode.Should().Be(allowed ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+            }
+            await Check("users",level != AccountLevel.Moderator);
+            await Check("comments",level != AccountLevel.Support);
+            await Check("comments/authors?q=Au",level != AccountLevel.Support);
+            await Check("audit",level == AccountLevel.Administrator);
+            await Check("operations/errors",level == AccountLevel.Administrator);
+            await Check("users/"+user.Id+"/history",level == AccountLevel.Administrator);
+        }
+    }
+
+    [Fact]
     public async Task ScreenRules_SeparateVisibilityFromAccess_AndDoNotChangeOtherAccounts()
     {
         await using var factory = CreateFactory();

@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<ISocialProfiles, SocialProfiles>();
         services.AddScoped<ICommunity, Community>();
         services.AddScoped<IAccountActivity, AccountActivity>();
+        services.AddScoped<IViewingHistory, ViewingHistory>();
         services.AddScoped<IFilmPage, FilmPage>();
         services.AddHttpClient<ICatalogIndex, CatalogIndex>(http =>
         {
@@ -54,8 +55,11 @@ public static class DependencyInjection
             }
         });
         services.AddScoped<IModeration, Moderation>();
+        services.AddScoped<IServiceMonitor, Administration.ServiceMonitor>();
         services.AddScoped<IScreenAccess, ScreenDirectory>();
         services.AddScoped<IMovieRepository, MovieRepository>();
+        if (configuration["Cache:Redis"] is string redis && !string.IsNullOrWhiteSpace(redis))
+            services.AddSingleton(_ => new Catalog.RedisCatalog(redis));
         services.AddSingleton<ICatalogCache, Catalog.CatalogCache>();
         services.AddScoped<IPopularCatalog, Catalog.PopularCatalog>();
         services.AddScoped<IGenreRepository, GenreRepository>();

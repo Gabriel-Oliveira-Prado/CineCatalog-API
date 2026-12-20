@@ -5,8 +5,18 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace CineCatalog_API.Infrastructure.Data.Configurations;
 
 public sealed class CommunityConfiguration : IEntityTypeConfiguration<MovieList>,
-    IEntityTypeConfiguration<FavoriteHighlight>, IEntityTypeConfiguration<Follow>
+    IEntityTypeConfiguration<FavoriteHighlight>, IEntityTypeConfiguration<Follow>,
+    IEntityTypeConfiguration<ProfileRecommendation>
 {
+    public void Configure(EntityTypeBuilder<ProfileRecommendation> b)
+    {
+        b.ToTable("ProfileRecommendations", t => t.HasCheckConstraint("CK_Recommendation_Position", "[Position] BETWEEN 0 AND 7"));
+        b.HasKey(x => new { x.UserId, x.Position });
+        b.HasIndex(x => new { x.UserId, x.MovieId }).IsUnique();
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
+        b.HasOne(x => x.Movie).WithMany().HasForeignKey(x => x.MovieId);
+    }
+
     public void Configure(EntityTypeBuilder<MovieList> b)
     {
         b.ToTable("MovieLists");

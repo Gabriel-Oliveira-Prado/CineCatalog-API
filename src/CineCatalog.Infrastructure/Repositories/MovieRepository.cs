@@ -20,6 +20,15 @@ public sealed class MovieRepository : IMovieRepository
 
     public async Task<Movie?> GetByIdAsync(Guid id) => await _context.Movies.FindAsync(id);
 
+    public async Task<IReadOnlyList<Movie>> SimilarAsync(Guid film, CancellationToken ct)
+    {
+        var genres = _context.Movies.Where(m => m.Id == film).SelectMany(m => m.Genres).Select(g => g.Id);
+        return await _context.Movies.AsNoTracking()
+            .Where(m => m.Id != film && m.Genres.Any(g => genres.Contains(g.Id)))
+            .OrderByDescending(m => m.Genres.Count(g => genres.Contains(g.Id)))
+            .ThenByDescending(m => m.Popularity).ThenBy(m => m.Id).Take(12).ToListAsync(ct);
+    }
+
     public async Task<Movie?> GetByIdWithDetailsAsync(Guid id)
     {
         return await _context.Movies
@@ -141,6 +150,9 @@ public sealed class MovieRepository : IMovieRepository
             "title" => isDescending
                 ? query.OrderByDescending(movie => movie.Title).ThenBy(movie => movie.Id)
                 : query.OrderBy(movie => movie.Title).ThenBy(movie => movie.Id),
+            "popularity" => isDescending
+                ? query.OrderByDescending(m => m.Popularity).ThenByDescending(m => m.ReviewsCount).ThenBy(m => m.Id)
+                : query.OrderBy(m => m.Popularity).ThenBy(m => m.ReviewsCount).ThenBy(m => m.Id),
             "releaseyear" => isDescending
                 ? query.OrderByDescending(movie => movie.ReleaseYear).ThenBy(movie => movie.Id)
                 : query.OrderBy(movie => movie.ReleaseYear).ThenBy(movie => movie.Id),

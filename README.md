@@ -17,7 +17,13 @@ A ficha reúne os dados do filme, elenco, notas e comentários. A API também of
 
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
-**Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
+**Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Na página pública, favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
+
+### Curadoria e atividade do perfil
+
+- `PUT /api/profiles/me/recommendations` recebe `movieIds`, até oito filmes distintos em ordem de exibição. Uma lista vazia remove a seleção. A publicação é explícita, independente de favoritos; a identidade vem da sessão.
+- O tempo estimado soma uma vez cada título avaliado ou favoritado com duração conhecida. A consulta pública não inclui favoritos privados, nem nos totais. O calendário agrega 365 dias no horário de Brasília: ações privadas em `me`, apenas datas das avaliações públicas nos outros perfis.
+- `GET /api/profiles/{id}/comments?page=1&oldest=true` ordena pelos mais antigos antes da paginação; por padrão, os mais recentes aparecem primeiro. Cada página devolve até quatro textos.
 
 ### Listas, destaques e perfis seguidos
 
@@ -199,9 +205,27 @@ Como os cookies são `Secure`, use o perfil HTTPS (`https://localhost:7205`) par
 
 ## Administração e comunidade
 
+### Equipe e operações
+
+A migração `DiscoveryAndTeam` mantém os níveis 1 e 2 e adiciona duas funções limitadas. A autorização é conferida no servidor, a cada ação.
+
+| Nível | Permissões |
+| --- | --- |
+| 1, membro | Sem acesso ao painel |
+| 2, administrador | Todas as áreas, incluindo histórico por conta e funções |
+| 3, moderação | Denúncias e comentários |
+| 4, suporte | Consulta de contas e encerramento de sessões de membros |
+
+Somente administradores podem trocar as funções de membro, moderação e suporte. A troca encerra a sessão. O painel não permite atribuir o nível 2 nem alterar outra conta de nível 2. Em **Contas → Histórico** aparecem ações da conta e sobre a conta.
+
+- **Serviços** verifica API, SQL Server, Meilisearch e TMDB. **Cache** exibe entradas locais, acertos, leituras agrupadas e situação do Redis. Atualizar invalida os dados e solicita uma nova execução dos populares.
+- **Tarefas** exibe as agendas do Hangfire, últimas execuções e falhas recentes. Reprocessar cria uma execução da tarefa autorizada, sem aceitar argumentos arbitrários. O painel público do Hangfire continua desativado.
+- **Central de erros** agrupa 5xx por rota e status, sem corpo ou parâmetros. Mantém até 100 grupos na instância. Outra ocorrência reabre o grupo resolvido. A visão geral calcula p95 e p99 das últimas 4.096 requisições e volume dos últimos 60 segundos.
+- OpenTelemetry instrumenta ASP.NET Core e HttpClient. Para exportar rastreamentos, configure `OTEL_EXPORTER_OTLP_ENDPOINT` no servidor com um coletor OTLP confiável. Sem endereço, não há exportação. Não use endpoints de terceiros sem revisar as políticas de dados.
+
 A migração `AddAccountLevels` registra o nível em `Users.AccessLevel`: **1** para contas comuns (padrão do cadastro) e **2** para administradores. Contas que já tinham permissão explícita para `admin` mantêm o acesso. Não há administrador padrão nem promoção pelo cadastro ou perfil.
 
-Somente um operador do banco deve alterar o nível, após conferir o ID da conta. O painel `/admin` exige nível 2 e conta ativa. Uma regra de tela pode ocultar o atalho ou negar acesso, mas nunca elevar o nível. A API confere o nível em cada requisição administrativa. Recarregue a página para atualizar o menu.
+Somente um operador do banco deve atribuir o nível 2, após conferir o ID da conta. O painel `/admin` exige conta ativa de equipe. Uma regra de tela pode ocultar o atalho ou negar acesso, mas nunca elevar o nível. Recarregue a página para atualizar o menu.
 
 | Rota | Uso |
 | --- | --- |
@@ -209,7 +233,9 @@ Somente um operador do banco deve alterar o nível, após conferir o ID da conta
 | GET /api/films/{id}/reviews?number=1 | Quatro avaliações por página, priorizando a do titular. |
 | POST /api/reports/{reviewId} | Denúncia autenticada de comentário de terceiro: Spam, Ofensa, Spoiler ou Outro. |
 | GET /api/admin/overview | Contas, suspensões, filmes, comentários, denúncias, atividade dos últimos sete dias (UTC), sincronização e métricas. |
-| GET /api/admin/{section}?page=1&q= | Busca em reports, comments, movies, users ou audit, 12 por página. Em users, filter aceita active, suspended ou admin. |
+| GET /api/admin/{section}?page=1&q= | Busca em reports, movies, users ou audit, 12 por página. Em users, filter aceita active, suspended ou admin. |
+| GET /api/admin/comments/authors?q=Ana&page=1 | Busca por prefixo do nome (mínimo de 2 caracteres); sem texto de comentários ou e-mail. |
+| GET /api/admin/comments?userId={id}&page=1 | Apenas daquele autor, em ordem recente, até 12 por página. Sem ID não há leitura de avaliações. |
 | PUT /api/admin/users/{id} | Suspender ou reativar uma conta comum. Suspender encerra a sessão e exige um motivo de 3 a 180 caracteres. |
 | DELETE /api/admin/users/{id}/session | Encerrar a sessão sem suspender o acesso. |
 | PUT /api/admin/movies/{id} | Corrigir a sinopse. |
@@ -218,7 +244,7 @@ Somente um operador do banco deve alterar o nível, após conferir o ID da conta
 
 O módulo de administração protege a própria conta e outras contas administrativas. A migração `CatalogRefreshAndAudit` inclui a trilha de auditoria. A alteração e seu evento são gravados no mesmo `SaveChanges`: responsável, operação, ID do alvo, data UTC e motivo quando informado. A trilha não copia o texto removido, credenciais ou tokens. Não inclua dados pessoais no motivo. O histórico começa com a instalação da migração.
 
-O painel consulta o resumo a cada minuto. A API contabiliza requisições, duração média, erros 5xx e respostas 429 por processo. Esses contadores e os do cache recomeçam no reinício; o histórico administrativo e a posição dos populares permanecem no SQL Server.
+A visão geral e o cache consultam o resumo a cada minuto. A API contabiliza requisições, duração média, erros 5xx e respostas 429 por processo. Esses contadores e os do cache recomeçam no reinício; o histórico administrativo e a posição dos populares permanecem no SQL Server.
 
 ### Busca inteligente e dados legados
 
@@ -328,6 +354,16 @@ O cache comporta 512 entradas por processo e usa 128 travas fixas para agrupar l
 
 O [limitador de concorrência](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-8.0) admite até 48 requisições GET simultâneas em conjunto para `/api/movies` e `/api/films`. Outras 64 podem aguardar em ordem de chegada. Ao esgotar a fila, a API responde 429 com `Retry-After: 3`. O cliente do TMDB limita as conexões por servidor a oito. São valores iniciais por instância: acompanhe latência, 429 e 5xx antes de dimensionar para produção.
 
+### Redis opcional
+
+Para instâncias ligadas ao mesmo banco, configure o mesmo `Cache__Redis` na rede privada. No Compose local, inclua `-f compose.redis.yml` depois de `-f compose.community.yml`. O Redis não publica portas no host. Cada processo conserva o cache em memória; o Redis compartilha dados públicos e a versão de invalidação. O agrupamento de leituras simultâneas é local. Se o Redis falhar, a API pode operar com o cache local. Não reutilize a mesma instância Redis entre bancos distintos.
+
+### Descoberta e histórico
+
+As novas importações usam a sinopse em português do provedor. Ordene por `SortBy=popularity&IsDescending=true` para usar a popularidade registrada na importação e renovada para os filmes em alta. `GET /api/movies/{id}/similar` retorna sugestões ou recorre aos gêneros do acervo local.
+
+O histórico autenticado em `/api/me/searches` aceita GET, POST com `term` e DELETE para limpar as últimas 20 pesquisas. `GET /api/me/watched?page=1` lista assistidos. GET, PUT e DELETE em `/api/me/watched/{id}` consultam, marcam e desmarcam sem alterar notas ou listas. Esses dados são privados.
+
 ## Catálogo externo e resiliência
 
 `IExternalMovieCatalog`, definido na Application, expõe busca, tendências, detalhes e streaming em modelos neutros. `TmdbClient`, na Infrastructure, implementa essa porta e mantém os DTOs `snake_case`, URLs e regras específicas do provedor fora do núcleo.
@@ -426,6 +462,8 @@ Abra [a interface](http://localhost:8088) e confira [os filmes pelo proxy](http:
 
 ## Testes e CI
 
+O teste ArchUnitNET verifica as dependências do domínio e da aplicação. Para incluir os testes isolados de SQL Server e Redis, inicie o Docker e defina `CINECATALOG_CONTAINERS=1` antes de executar `dotnet test`. Eles usam Testcontainers, não o banco do Compose.
+
 ```powershell
 dotnet test "CineCatalog.Tests/CineCatalog.Tests.csproj"
 ```
@@ -493,7 +531,7 @@ FROM Users AS u
 CROSS JOIN AppScreens AS s
 LEFT JOIN UserScreenRules AS r ON r.UserId = u.Id AND r.ScreenKey = s.[Key]
 CROSS APPLY (VALUES (CASE
-    WHEN s.[Key] = 'admin' AND (u.AccessLevel <> 2 OR u.IsActive = 0) THEN 0
+    WHEN s.[Key] = 'admin' AND (u.AccessLevel NOT IN (2,3,4) OR u.IsActive = 0) THEN 0
     WHEN s.RequiresAccount = 0 THEN 1
     ELSE COALESCE(r.Allowed, 1) END)) AS p(Acesso)
 WHERE u.Id = @UserId

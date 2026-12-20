@@ -79,7 +79,7 @@ public sealed class TmdbClientTests
         {
             Uri.UnescapeDataString(request.RequestUri!.Query).Should().Contain("append_to_response=credits,videos,release_dates");
             return Task.FromResult(JsonResponse("""
-                {"id":3,"title":"Filme 3","credits":{"crew":[{"job":"Director","name":"Diretora"}]},
+                {"id":3,"title":"Filme 3","overview":"Uma diretora volta para casa.","popularity":123.5,"credits":{"crew":[{"job":"Director","name":"Diretora"}]},
                  "videos":{"results":[{"site":"YouTube","type":"Trailer","key":"videoTeste"}]},
                  "release_dates":{"results":[{"iso_3166_1":"BR","release_dates":[{"certification":"14"}]}]}}
                 """));
@@ -87,6 +87,9 @@ public sealed class TmdbClientTests
         using var provider = CreateProvider(handler);
         var movie = await provider.GetRequiredService<IExternalMovieCatalog>().GetDetailsAsync(3);
         movie!.Director.Should().Be("Diretora");
+        movie.Synopsis.Should().Be("Uma diretora volta para casa.");
+        movie.Description.Should().Be(movie.Synopsis);
+        movie.Popularity.Should().Be(123.5);
         movie.TrailerUrl.Should().EndWith("videoTeste");
         movie.Certification.Should().Be("14");
         handler.RequestCount.Should().Be(1);

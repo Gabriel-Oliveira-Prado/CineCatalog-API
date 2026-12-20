@@ -44,6 +44,9 @@ namespace CineCatalog_API.Infrastructure.ExternalServices.Tmdb.Contracts
 
     public class TmdbMovieDetails
     {
+        [JsonProperty("popularity")]
+        public double Popularity { get; set; }
+
         [JsonProperty("belongs_to_collection")]
         public TmdbSeries? Series { get; set; }
 

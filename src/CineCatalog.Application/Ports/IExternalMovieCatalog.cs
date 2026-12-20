@@ -26,7 +26,8 @@ public sealed record ExternalMovieDetails(
     string Synopsis,
     string Certification,
     IReadOnlyList<string> Genres,
-    IReadOnlyList<ExternalStreamingOffer>? Offers = null);
+    IReadOnlyList<ExternalStreamingOffer>? Offers = null,
+    double Popularity = 0);
 
 public sealed record ExternalStreamingOffer(
     int ProviderId,
@@ -46,6 +47,7 @@ public interface IExternalMovieCatalog
 {
     Task<IReadOnlyList<ExternalMovieReference>> SuggestAsync(string query, CancellationToken ct);
     Task<FilmSeries?> GetSeriesAsync(int id, CancellationToken ct);
+    Task<IReadOnlyList<ExternalMovieReference>> SimilarAsync(int id, CancellationToken ct);
     Task<IReadOnlyList<Platform>> GetPlatformsAsync(CancellationToken ct);
     Task<IReadOnlyList<ExternalMovieReference>> DiscoverAsync(int platform, CancellationToken ct);
     Task<IReadOnlyList<CastCredit>> GetCastAsync(int id) => Task.FromResult<IReadOnlyList<CastCredit>>([]);

@@ -14,7 +14,7 @@ namespace CineCatalog.Tests.Persistence;
 public sealed class DomainPersistenceTests
 {
     [Fact]
-    public async Task Administracao_exige_nivel_dois_ativo_e_respeita_restricoes_da_tela()
+    public async Task Administracao_exige_equipe_ativa_e_respeita_restricoes_da_tela()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -47,7 +47,14 @@ public sealed class DomainPersistenceTests
         admin.SetActive(false, now);
         await db.SaveChangesAsync();
         (await access.AllowsAsync(admin.Id, "admin", default)).Should().BeFalse();
-        db.Entry(other).Property(u => u.AccessLevel).CurrentValue = (AccountLevel)3;
+        foreach (var role in new[] { AccountLevel.Moderator, AccountLevel.Support })
+        {
+            other.ChangeTeamRole(role,now);
+            await db.SaveChangesAsync();
+            (await access.AllowsAsync(other.Id,"admin",default)).Should().BeTrue();
+        }
+        Assert.Throws<DomainValidationException>(() => other.ChangeTeamRole(AccountLevel.Administrator,now));
+        db.Entry(other).Property(u => u.AccessLevel).CurrentValue = (AccountLevel)5;
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 
@@ -79,6 +86,15 @@ public sealed class DomainPersistenceTests
         var last = await repo.CommentsAsync(author.Id, 2, default);
         last.HasNextPage.Should().BeFalse();
         last.Items.Should().ContainSingle(c => c.Comment == "Texto 1" && c.HasSpoiler);
+        var first = await repo.CommentsAsync(author.Id, 1, default, oldest:true);
+        first.Items.Select(c => c.Comment).Should().Equal("Texto 1","Texto 2","Texto 3","Texto 4");
+        var mod = new Moderation(db);
+        (await mod.ListAsync("comments", "Texto", 1, null, default)).Items.Should().BeEmpty();
+        var authors = await mod.ListAsync("comment-authors","au",1,null,default);
+        authors.Items.Should().ContainSingle(x => x.Id == author.Id && x.Text == null);
+        var messages = await mod.ListAsync("comments","",1,author.Id.ToString(),default);
+        messages.Items.Should().HaveCount(5).And.NotContain(x => x.Text == "Texto 6");
+        await Assert.ThrowsAsync<BadRequestException>(() => mod.ListAsync("comment-authors"," ",1,null,default));
     }
 
     [Fact]
@@ -240,6 +256,21 @@ public sealed class DomainPersistenceTests
         profile!.Favorites.Should().BeNull();
         profile.Reviews.TotalCount.Should().Be(0);
         profile.Stats.Minutes.Should().Be(120);
+        db.Add(Favorite.Create(user.Id, watched.Id));
+        await db.SaveChangesAsync();
+        var profiles = new SocialProfiles(db);
+        await profiles.RecommendAsync(user.Id, [recommendation.Id, other.Id], default);
+        await Assert.ThrowsAsync<DomainValidationException>(() => profiles.RecommendAsync(user.Id, [other.Id, other.Id], default));
+        var own = await profiles.ReadAsync(user.Id, 1, 1, default, own:true);
+        own!.Stats.Minutes.Should().Be(240);
+        own.Stats.DistinctMovies.Should().Be(2);
+        own.Activity.Sum(d => d.Count).Should().Be(3);
+        var guest = await profiles.ReadAsync(user.Id, 1, 1, default);
+        guest!.Stats.Minutes.Should().Be(120);
+        guest.Activity.Sum(d => d.Count).Should().Be(1);
+        guest.Recommendations.Select(p => p.Id).Should().Equal(recommendation.Id, other.Id);
+        await profiles.RecommendAsync(user.Id, [], default);
+        (await profiles.ReadAsync(user.Id, 1, 1, default))!.Recommendations.Should().BeEmpty();
         profile.Stats.Genres.Should().Equal("Drama");
         profile.RecentComments.Should().ContainSingle(c => c.Comment == "Texto público" && !c.Edited);
         var repo = new MovieRepository(db);
@@ -549,6 +580,29 @@ public sealed class DomainPersistenceTests
         var result = await ranking.ReadAsync(default);
         result.Select(x => x.Id).Should().Equal(second.Id, first.Id);
         result.Should().OnlyContain(x => x.Genres.Count == 1);
+    }
+
+    [Fact]
+    public async Task Assistido_independe_da_nota_e_nao_aparece_para_outra_conta()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var viewer = User.Register(Guid.NewGuid(),"Cinéma",EmailAddress.Create("viewer@example.org"),"hash",now);
+        var movie = CreateMovie(Guid.NewGuid(),now);
+        db.AddRange(viewer,movie);
+        await db.SaveChangesAsync();
+        var history = new ViewingHistory(db);
+        await history.Mark(viewer.Id,movie.Id,true,default);
+        await history.Mark(viewer.Id,movie.Id,true,default);
+        (await history.Watched(viewer.Id,1,default)).TotalCount.Should().Be(1);
+        (await history.Seen(Guid.NewGuid(),movie.Id,default)).Should().BeFalse();
+        (await db.Reviews.CountAsync()).Should().Be(0);
+        await history.Mark(viewer.Id,movie.Id,false,default);
+        (await history.Seen(viewer.Id,movie.Id,default)).Should().BeFalse();
     }
 
     private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie", Genre? genre = null)

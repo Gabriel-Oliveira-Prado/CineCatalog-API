@@ -171,6 +171,9 @@ namespace CineCatalog_API.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<double>("Popularity")
+                        .HasColumnType("float");
+
                     b.Property<string>("Rating")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -243,6 +246,30 @@ namespace CineCatalog_API.Migrations
                     b.ToTable("MovieLists", (string)null);
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Domain.Entities.ProfileRecommendation", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "Position");
+
+                    b.HasIndex("MovieId");
+
+                    b.HasIndex("UserId", "MovieId")
+                        .IsUnique();
+
+                    b.ToTable("ProfileRecommendations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Recommendation_Position", "[Position] BETWEEN 0 AND 7");
+                        });
+                });
+
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.Review", b =>
                 {
                     b.Property<Guid>("Id")
@@ -277,6 +304,10 @@ namespace CineCatalog_API.Migrations
 
                     b.HasIndex("UserId", "MovieId")
                         .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAt", "Id")
+                        .IsDescending(false, true, false)
+                        .HasFilter("[Comment] <> ''");
 
                     b.ToTable("Reviews");
                 });
@@ -356,7 +387,7 @@ namespace CineCatalog_API.Migrations
 
                     b.ToTable("Users", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Users_AccessLevel", "[AccessLevel] IN (1, 2)");
+                            t.HasCheckConstraint("CK_Users_AccessLevel", "[AccessLevel] IN (1, 2, 3, 4)");
                         });
                 });
 
@@ -652,6 +683,26 @@ namespace CineCatalog_API.Migrations
                     b.ToTable("BehaviorSamples", (string)null);
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.FilmView", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MovieId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId", "MovieId");
+
+                    b.HasIndex("MovieId");
+
+                    b.HasIndex("UserId", "At");
+
+                    b.ToTable("WatchedMovies", (string)null);
+                });
+
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfileCover", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -684,6 +735,30 @@ namespace CineCatalog_API.Migrations
                     b.HasKey("UserId");
 
                     b.ToTable("ProfilePhotos", (string)null);
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.QueryHistory", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Term")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("UserId", "Key");
+
+                    b.HasIndex("UserId", "At");
+
+                    b.ToTable("RecentSearches", (string)null);
                 });
 
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ReviewReport", b =>
@@ -832,6 +907,23 @@ namespace CineCatalog_API.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Domain.Entities.ProfileRecommendation", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
+                        .WithMany()
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Movie");
+                });
+
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.Review", b =>
                 {
                     b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
@@ -896,6 +988,23 @@ namespace CineCatalog_API.Migrations
                     b.Navigation("Movie");
                 });
 
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.FilmView", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
+                        .WithMany()
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Movie");
+                });
+
             modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.ProfileCover", b =>
                 {
                     b.HasOne("CineCatalog_API.Domain.Entities.User", null)
@@ -910,6 +1019,15 @@ namespace CineCatalog_API.Migrations
                     b.HasOne("CineCatalog_API.Domain.Entities.User", null)
                         .WithOne()
                         .HasForeignKey("CineCatalog_API.Infrastructure.Repositories.ProfilePhoto", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Infrastructure.Repositories.QueryHistory", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

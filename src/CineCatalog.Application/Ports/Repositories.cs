@@ -24,6 +24,7 @@ public interface IMovieRepository
         int? providerId = null);
     Task<IReadOnlyList<Movie>> GetImportCandidatesAsync(IReadOnlyList<ExternalMovieReference> references);
     Task<IReadOnlyList<Movie>> RecommendAsync(Guid userId, CancellationToken ct);
+    Task<IReadOnlyList<Movie>> SimilarAsync(Guid film, CancellationToken ct);
     Task AddAsync(Movie movie);
     void Remove(Movie movie);
 }

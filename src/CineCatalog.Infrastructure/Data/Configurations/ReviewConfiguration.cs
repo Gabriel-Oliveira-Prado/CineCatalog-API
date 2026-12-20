@@ -26,5 +26,7 @@ public sealed class ReviewConfiguration : IEntityTypeConfiguration<Review>
             .HasForeignKey(review => review.UserId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(review => new { review.UserId, review.MovieId }).IsUnique();
+        builder.HasIndex(r => new { r.UserId, r.CreatedAt, r.Id })
+            .IsDescending(false, true, false).HasFilter("[Comment] <> ''");
     }
 }

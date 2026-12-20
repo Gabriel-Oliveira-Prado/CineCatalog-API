@@ -109,6 +109,15 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
             .ToList();
         // Uma estreia pode vir à frente de títulos que já estavam no acervo.
         var imported = await ImportMoviesAsync(references);
+        var changed = false;
+        foreach (var item in references)
+        {
+            var movie = Match(imported, item);
+            if (movie is null || movie.Popularity == item.Popularity) continue;
+            movie.UpdatePopularity(item.Popularity);
+            changed = true;
+        }
+        if (changed) await _unitOfWork.SaveChangesAsync();
         return references.Select(item => Match(imported, item)).OfType<Movie>()
             .DistinctBy(movie => movie.Id).Select(EntityMapper.ToResponse).ToList();
     }
@@ -302,6 +311,7 @@ public sealed class MovieCatalogSyncService : IMovieCatalogSyncService
                 metadata,
                 genres,
                 _clock.UtcNow);
+            movie.UpdatePopularity(detail.Popularity);
             if (detail.Offers is { Count: > 0 })
                 movie.ReplaceStreamingCatalog(ToCatalog(detail.Offers), _clock.UtcNow);
             return new PreparedExternalMovie(movie, genres, newGenres);

@@ -49,6 +49,15 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
     }
 
     // "Meu perfil" sempre resolve a identidade da sessão, mesmo após trocar de conta em outra aba.
+    public record Picks([Required, MaxLength(8)] Guid[] MovieIds);
+    [HttpPut("me/recommendations"), Authorize, RequiresScreen("profile"), RequestSizeLimit(2048)]
+    public async Task<IActionResult> Recommend(Picks model, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
+        await profiles.RecommendAsync(id, model.MovieIds, ct);
+        return NoContent();
+    }
+
     [HttpGet("me"), Authorize, RequiresScreen("profile")]
     public async Task<IActionResult> Mine([FromQuery, Range(1, 1000000)] int favoritesPage = 1,
         [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
@@ -59,8 +68,8 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
     }
 
     [HttpGet("{id:guid}/comments"), AllowAnonymous]
-    public Task<CommentPage> Comments(Guid id, [FromQuery, Range(1, 1000000)] int page = 1, CancellationToken ct = default)
-        => profiles.CommentsAsync(id, page, ct);
+    public Task<CommentPage> Comments(Guid id, [FromQuery, Range(1, 1000000)] int page = 1, CancellationToken ct = default,
+        [FromQuery] bool oldest = false) => profiles.CommentsAsync(id, page, ct, oldest);
 
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<IActionResult> Get(Guid id, [FromQuery, Range(1, 1000000)] int favoritesPage = 1,

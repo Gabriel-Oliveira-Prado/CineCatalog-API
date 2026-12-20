@@ -37,6 +37,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<AdminSession>();
 builder.Services.AddScoped<RefreshPopularCatalog>();
 builder.Services.AddSingleton<RequestStats>();
+builder.Services.AddCatalogTracing(builder.Configuration);
 builder.Services.AddResponseCompression();
 
 // Permite que apenas a origem configurada envie requisições com cookies.
@@ -56,6 +57,11 @@ builder.Services.AddCors(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = Microsoft.AspNetCore.Http.StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("admin-maintenance", limit =>
+    {
+        limit.PermitLimit = 6;
+        limit.Window = TimeSpan.FromMinutes(1);
+    });
     // Reserva capacidade para login e moderação mesmo durante picos de leitura.
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         HttpMethods.IsGet(context.Request.Method) &&

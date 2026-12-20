@@ -2,6 +2,7 @@ using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Domain.Entities;
+using CineCatalog_API.Domain.Exceptions;
 using CineCatalog_API.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,12 +13,14 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
     private const int Size = 12;
 
     // Uma linha extra indica se há outra página, sem contar todos os comentários.
-    public async Task<CommentPage> CommentsAsync(Guid id, int page, CancellationToken ct)
+    public async Task<CommentPage> CommentsAsync(Guid id, int page, CancellationToken ct, bool oldest = false)
     {
         const int size = 4;
-        var comments = await db.Reviews.AsNoTracking()
-            .Where(r => r.UserId == id && r.User.IsActive && r.Comment != null && r.Comment.Trim() != "")
-            .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
+        var rows = db.Reviews.AsNoTracking()
+            .Where(r => r.UserId == id && r.User.IsActive && r.Comment != null && r.Comment.Trim() != "");
+        var ordered = oldest ? rows.OrderBy(r => r.UpdatedAt ?? r.CreatedAt)
+            : rows.OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt);
+        var comments = await ordered.ThenBy(r => r.Id)
             .Skip((page - 1) * size).Take(size + 1)
             .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
                 r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler)).ToListAsync(ct);
@@ -30,19 +33,31 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio, db.Set<ProfileCover>().Where(p=>p.UserId==u.Id).Select(p=>(Guid?)p.Version).FirstOrDefault()), u.ShareFavorites })
             .SingleOrDefaultAsync(ct);
         if (person is null) return null;
-        var favorites = person.ShareFavorites ? await Page(db.Favorites.AsNoTracking()
-            .Where(f => f.UserId == id && f.User.IsActive && f.User.ShareFavorites)
+        var visible = person.ShareFavorites || own;
+        var favorites = visible ? await Page(db.Favorites.AsNoTracking()
+            .Where(f => f.UserId == id && f.User.IsActive && (own || f.User.ShareFavorites))
             .OrderBy(f => f.Movie.Title).ThenBy(f => f.MovieId)
             .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear, f.Movie.AverageRating)), favoritesPage, ct) : null;
         var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
-        // Os totais não mudam ao filtrar os cartazes. Favoritos privados não participam.
-        var ratings = await rows.Select(r => new { r.Rating, r.Movie.DurationMinutes, Genres = r.Movie.Genres.Select(g => g.Name).ToList() })
+        // Totais independentes da página e do filtro de estrelas.
+        var ratings = await rows.Select(r => new { r.Rating, Genres = r.Movie.Genres.Select(g => g.Name).ToList() })
             .ToListAsync(ct);
         var topGenres = ratings.Where(r => r.Rating.Value >= 4).SelectMany(r => r.Genres)
             .GroupBy(name => name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
             .Take(3).Select(g => g.Key).ToArray();
+        var ids = rows.Select(r => r.MovieId);
+        if (visible) ids = ids.Union(db.Favorites.Where(f => f.UserId == id && (own || f.User.ShareFavorites)).Select(f => f.MovieId));
+        var times = await db.Movies.Where(m => ids.Contains(m.Id)).GroupBy(m => 1)
+            .Select(g => new { Minutes = g.Sum(m => (long)m.DurationMinutes), Known = g.Count(m => m.DurationMinutes > 0), Films = g.Count() })
+            .SingleOrDefaultAsync(ct);
         var stats = new ProfileStats(ratings.Count, ratings.Count == 0 ? 0 : ratings.Average(r => r.Rating.Value),
-            ratings.Sum(r => (long)r.DurationMinutes), ratings.Count(r => r.DurationMinutes > 0), topGenres);
+            times?.Minutes ?? 0, times?.Known ?? 0, topGenres, times?.Films ?? 0, visible);
+        // A página pública nunca consulta o histórico privado, nem mesmo para a contagem.
+        var since = DateTime.UtcNow.AddHours(-3).Date.AddDays(-364).AddHours(3);
+        var events = own ? db.Set<ActivityEntry>().Where(e => e.UserId == id).Select(e => e.ActivityAt)
+            : rows.Select(e => e.CreatedAt);
+        var days = await events.Where(at => at >= since).GroupBy(at => at.AddHours(-3).Date)
+            .Select(g => new ProfileDay(g.Key, g.Count())).ToListAsync(ct);
         var comments = await CommentsAsync(id, 1, ct);
         if (stars is int value)
         {
@@ -57,7 +72,23 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .OrderBy(h => h.Position).Select(h => h.Favorite.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
         var followers = await db.Set<Follow>().CountAsync(f => f.AuthorId == id, ct);
-        return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers, comments.HasNextPage);
+        var picks = await db.Set<ProfileRecommendation>().Where(p => p.UserId == id)
+            .OrderBy(p => p.Position).Select(p => p.Movie)
+            .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
+        return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers,
+            comments.HasNextPage, person.ShareFavorites, picks, days);
+    }
+
+    public async Task RecommendAsync(Guid owner, Guid[] movies, CancellationToken ct)
+    {
+        var picks = ProfileRecommendation.Select(owner, movies);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (movies.Length > 0 && await db.Movies.CountAsync(m => movies.Contains(m.Id), ct) != movies.Length)
+            throw new DomainValidationException("Um dos filmes não está disponível.");
+        await db.Set<ProfileRecommendation>().Where(r => r.UserId == owner).ExecuteDeleteAsync(ct);
+        db.AddRange(picks);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private static async Task<PagedResult<T>> Page<T>(IQueryable<T> query, int page, CancellationToken ct)

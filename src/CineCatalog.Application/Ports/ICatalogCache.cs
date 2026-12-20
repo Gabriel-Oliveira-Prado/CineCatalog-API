@@ -6,7 +6,9 @@ public interface ICatalogCache
     Task<T> ReadAsync<T>(object key, TimeSpan ttl, Func<Task<T>> load,
         CancellationToken ct = default, bool local = true);
     void Invalidate();
+    void Refresh();
     CacheStats Stats { get; }
 }
 
-public record CacheStats(long Hits, long Misses, long Coalesced, int Entries);
+public record CacheStats(long Hits, long Misses, long Coalesced, int Entries,
+    int Capacity, long DistributedHits, string Redis);

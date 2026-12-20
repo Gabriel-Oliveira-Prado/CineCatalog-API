@@ -22,6 +22,7 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       - Search__Url=${CINECATALOG_SEARCH_URL:-}
       - Search__Key=${CINECATALOG_SEARCH_KEY:-}
       - FrontendUrl=http://localhost:8088

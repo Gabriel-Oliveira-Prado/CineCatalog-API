@@ -35,6 +35,13 @@ public sealed class Movie
     public string Rating { get; private set; } = string.Empty;
     public double AverageRating { get; private set; }
     public int ReviewsCount { get; private set; }
+    public double Popularity { get; private set; }
+
+    public void UpdatePopularity(double value)
+    {
+        if (ExternalCatalogId.HasValue && double.IsFinite(value) && value >= 0)
+            Popularity = value;
+    }
     public string ImageUrl { get; private set; } = string.Empty;
     public string? BackdropUrl { get; private set; }
     public string TrailerUrl { get; private set; } = string.Empty;
@@ -91,6 +98,7 @@ public sealed class Movie
         if (string.IsNullOrWhiteSpace(synopsis) || synopsis.Length > 4000)
             throw new DomainValidationException("Informe a sinopse com até 4.000 caracteres.");
         Synopsis = synopsis.Trim();
+        Description = Synopsis.Length > 200 ? Synopsis[..197] + "..." : Synopsis;
         UpdatedAt = now;
     }
 

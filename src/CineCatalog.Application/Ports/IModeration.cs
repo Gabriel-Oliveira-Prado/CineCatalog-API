@@ -9,6 +9,8 @@ public record AdminOverview(int Accounts, int Suspended, int Movies, int Comment
 
 public interface IModeration
 {
+    Task ChangeRoleAsync(Guid actor, Guid user, string role, CancellationToken ct);
+    Task LogAsync(Guid actor, string operation, CancellationToken ct);
     Task<AdminOverview> OverviewAsync(CancellationToken ct);
     Task<AdminPage> ListAsync(string section, string search, int page, string? filter, CancellationToken ct);
     Task EndSessionAsync(Guid actor, Guid user, CancellationToken ct);

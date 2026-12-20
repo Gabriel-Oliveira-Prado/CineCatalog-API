@@ -119,6 +119,15 @@ public sealed class User
         UpdatedAt = now;
     }
 
+    public void ChangeTeamRole(AccountLevel level, DateTime now)
+    {
+        if (AccessLevel == AccountLevel.Administrator ||
+            level is not (AccountLevel.Standard or AccountLevel.Support or AccountLevel.Moderator))
+            throw new DomainValidationException("Nível protegido.");
+        AccessLevel = level;
+        RevokeSession(now);
+    }
+
     public void SetActive(bool active, DateTime now)
     {
         IsActive = active;

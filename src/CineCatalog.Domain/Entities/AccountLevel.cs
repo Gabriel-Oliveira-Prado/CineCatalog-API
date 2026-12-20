@@ -4,5 +4,7 @@ namespace CineCatalog_API.Domain.Entities;
 public enum AccountLevel : byte
 {
     Standard = 1,
-    Administrator = 2
+    Administrator = 2,
+    Moderator = 3,
+    Support = 4
 }

@@ -36,6 +36,12 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
 {
     private DbSet<ReviewReport> Reports => db.Set<ReviewReport>();
 
+    public async Task LogAsync(Guid actor,string operation,CancellationToken ct)
+    {
+        db.Add(AdminEvent.Record(actor,actor,operation,DateTime.UtcNow));
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<AdminOverview> OverviewAsync(CancellationToken ct)
     {
         var start = DateTime.UtcNow.Date.AddDays(-6);
@@ -54,7 +60,13 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
     public async Task<AdminPage> ListAsync(string section, string search, int page, string? filter, CancellationToken ct)
     {
         const int size = 12;
+        Guid? account = section is "audit" or "comments" && Guid.TryParse(filter, out var target) ? target : null;
         if (page is < 1 or > 100000 || search.Length > 100) throw new BadRequestException("Filtro inválido.");
+        // Não execute uma leitura global de avaliações, nem para clientes antigos.
+        if (section == "comments" && account is null) return new([], false);
+        var prefix = search.Trim().ToUpperInvariant();
+        if (section == "comment-authors" && prefix.Length < 2)
+            throw new BadRequestException("Informe ao menos dois caracteres do nome.");
         // A projeção não expõe e-mails, tokens, hashes ou dados do denunciante.
         IQueryable<AdminItem> rows = section switch
         {
@@ -63,13 +75,18 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
                     filter == "suspended" ? !x.IsActive : filter != "active" || x.IsActive)
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new AdminItem(x.Id, x.Name, null, x.IsActive, null, null, x.CreatedAt, x.AvatarUrl,
-                    x.AccessLevel == AccountLevel.Administrator ? "Administrador" : "Membro",
+                    x.AccessLevel == AccountLevel.Administrator ? "Administrador" :
+                    x.AccessLevel == AccountLevel.Support ? "Suporte" :
+                    x.AccessLevel == AccountLevel.Moderator ? "Moderador" : "Membro",
                     x.AccessLevel == AccountLevel.Administrator, null)),
             "movies" => db.Movies.Where(x => x.Title.Contains(search)).OrderBy(x => x.Title).ThenBy(x => x.Id)
                 .Select(x => new AdminItem(x.Id, x.Title, x.Synopsis, true, null, null, x.CreatedAt, x.ImageUrl,
                     x.Director, false, null)),
-            "comments" => db.Reviews.Where(x => x.Comment != "" && (x.Movie.Title.Contains(search)
-                    || x.User.Name.Contains(search) || x.Comment.Contains(search)))
+            "comment-authors" => db.Users.Where(x => x.NameKey.StartsWith(prefix))
+                .OrderBy(x => x.NameKey)
+                .Select(x => new AdminItem(x.Id, x.Name, null, x.IsActive, null, null, null,
+                    x.AvatarUrl, null, false, null)),
+            "comments" => db.Reviews.Where(x => x.UserId == account && x.Comment != "")
                 .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
                 .Select(x => new AdminItem(x.Id, x.Movie.Title + " · " + x.User.Name, x.Comment, true, x.Id, null,
                     x.CreatedAt, x.Movie.ImageUrl, x.HasSpoiler ? "Spoiler" : null, false, x.MovieId)),
@@ -80,13 +97,14 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
                     x.Review.Comment, !x.Resolved, x.ReviewId, x.Reason, x.CreatedAt, x.Review.Movie.ImageUrl,
                     x.Resolved ? "Encerrada" : "Pendente", false, x.Review.MovieId)),
             "audit" => from entry in db.Set<AdminEvent>()
+                where account == null || entry.TargetId == account || entry.ActorId == account
                 join actor in db.Users on entry.ActorId equals actor.Id into authors
                 from author in authors.DefaultIfEmpty()
                 where entry.Operation.Contains(search) || author.Name.Contains(search)
                     || entry.TargetId.ToString().Contains(search)
                 orderby entry.CreatedAt descending, entry.Id
                 select new AdminItem(entry.Id, entry.Operation, null, false, null, entry.Reason, entry.CreatedAt,
-                    null, author.Name ?? "Conta excluída", true, entry.TargetId),
+                    null, author == null ? "Conta excluída" : author.Name, true, entry.TargetId),
             _ => throw new BadRequestException("Seção inválida.")
         };
         var items = await rows.Skip((page - 1) * size).Take(size + 1).ToListAsync(ct);
@@ -102,9 +120,24 @@ public sealed class Moderation(CineCatalogDbContext db) : IModeration
         return target;
     }
 
+    public async Task ChangeRoleAsync(Guid actor, Guid user, string role, CancellationToken ct)
+    {
+        var target = await ManageableUser(actor,user,ct);
+        var level = role switch {
+            "Standard" => AccountLevel.Standard, "Support" => AccountLevel.Support,
+            "Moderator" => AccountLevel.Moderator, _ => throw new BadRequestException("Função inválida.")
+        };
+        if (level == target.AccessLevel) throw new ConflictException("A conta já possui essa função.");
+        target.ChangeTeamRole(level,DateTime.UtcNow);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task EndSessionAsync(Guid actor, Guid user, CancellationToken ct)
     {
         var target = await ManageableUser(actor, user, ct);
+        if (target.AccessLevel != AccountLevel.Standard &&
+            !await db.Users.AnyAsync(x => x.Id == actor && x.AccessLevel == AccountLevel.Administrator,ct))
+            throw new ForbiddenException("Conta protegida.");
         target.RevokeSession(DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
     }

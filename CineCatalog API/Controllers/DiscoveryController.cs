@@ -67,6 +67,26 @@ public sealed class DiscoveryController(IMovieRepository movies, IExternalMovieC
         return Ok(new { series.Name, items = series.Parts.Select(m => FromExternal(m, external)) });
     }
 
+    [HttpGet("{id:guid}/similar"), AllowAnonymous]
+    public async Task<IActionResult> Similar(Guid id, CancellationToken ct)
+    {
+        var movie = await movies.GetByIdAsync(id);
+        if (movie is null) return NotFound();
+        if (movie.ExternalCatalogId is int external)
+        {
+            try
+            {
+                var related = await cache.ReadAsync(("similar", external), TimeSpan.FromHours(6),
+                    async () => (await catalog.SimilarAsync(external, ct)).ToArray(), ct, local:false);
+                if (related.Length != 0) return Ok(new { items = related.Select(m => FromExternal(m)) });
+            }
+            catch (ExternalCatalogUnavailableException) { /* O acervo local continua disponível. */ }
+        }
+        var items = (await movies.SimilarAsync(id, ct)).Select(m =>
+            new Preview(m.Id.ToString(),m.Title,m.ImageUrl,m.ReleaseYear));
+        return Ok(new { items });
+    }
+
     [HttpGet("platforms"), AllowAnonymous]
     public async Task<IActionResult> Platforms(CancellationToken ct) =>
         Ok(await cache.ReadAsync("streaming-providers", TimeSpan.FromHours(12),

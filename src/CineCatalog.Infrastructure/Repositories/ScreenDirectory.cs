@@ -61,13 +61,16 @@ public sealed class ScreenDirectory(CineCatalogDbContext db) : IScreenAccess
         // Consultar o nível no banco aplica a revogação inclusive em sessões já abertas.
         let permitted = userId.HasValue && (rule.ScreenKey == null || rule.Allowed)
         let allowed = screen.Key == "admin"
-            ? permitted && db.Users.Any(u => u.Id == userId && u.IsActive && u.AccessLevel == AccountLevel.Administrator)
+            ? permitted && db.Users.Any(u => u.Id == userId && u.IsActive && u.AccessLevel != AccountLevel.Standard)
             : !screen.RequiresAccount || permitted
         select new ScreenAccess(screen.Key, screen.Path, screen.Title, allowed,
             allowed && (rule.ScreenKey == null || rule.Visible));
 
     public Task<List<ScreenAccess>> ForSessionAsync(Guid? userId, CancellationToken ct) =>
         Effective(userId).ToListAsync(ct);
+
+    public Task<AccountLevel> LevelAsync(Guid id, CancellationToken ct) =>
+        db.Users.Where(u => u.Id == id && u.IsActive).Select(u => u.AccessLevel).SingleOrDefaultAsync(ct);
 
     public async Task<bool> AllowsAsync(Guid userId, string key, CancellationToken ct) =>
         (await Effective(userId, key).SingleOrDefaultAsync(ct))?.Allowed == true;
