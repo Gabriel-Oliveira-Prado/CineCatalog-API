@@ -39,18 +39,20 @@ Use `?grade=6&reviewsPage=1` para percorrer os filmes com S. Com filtro ou nas p
 
 <img src="docs/screenshots/avaliacao.jpg" width="410" alt="Demonstração com dados fictícios: nota S do perfil e média geral A em 128 avaliações" />
 
-### Listas, destaques e perfis seguidos
+### Playlists, destaques e perfis seguidos
 
-A migração `PersonalOrderAndHistory` preserva os itens de cada lista e numera a ordem anterior (título e ID). Filmes novos vão para o fim. Para alterar, leia `orderVersion` em `GET /api/me/lists` e envie `PUT /api/me/lists/{id}/order` com `{"movieIds":["<id2>","<id1>"],"orderVersion":3}`. Informe todos os IDs daquela lista exatamente uma vez. Só o titular pode ordenar. Se a composição ou a ordem mudou em outra sessão, recarregue a lista após o 409. A mesma ordem vale para a lista publicada, sem mudar a visibilidade.
+A migração `RenamePlaylistScreen` atualiza apenas o título da tela. Permanecem iguais a chave `lists`, a rota `/listas`, as permissões e os endereços da API.
 
-A migração `PublicMovieLists` inicia todas as listas como privadas. Apenas o titular pode enviar `PUT /api/me/lists/{id}/visibility` com `{"isPublic":true}` ou `false`. O perfil inclui apenas resumos das listas publicadas. `GET /api/profiles/{id}/lists/{listId}?page=1` consulta os cartazes em páginas de 12, verificando titular, conta ativa e publicação a cada leitura. Essa opção não modifica a privacidade dos favoritos.
+A migração `PersonalOrderAndHistory` preserva os itens de cada playlist e numera a ordem anterior (título e ID). Filmes novos vão para o fim. Para alterar, leia `orderVersion` em `GET /api/me/lists` e envie `PUT /api/me/lists/{id}/order` com `{"movieIds":["<id2>","<id1>"],"orderVersion":3}`. Informe todos os IDs daquela playlist exatamente uma vez. Só o titular pode ordenar. Se a composição ou a ordem mudou em outra sessão, recarregue a playlist após o 409. A mesma ordem vale para a playlist publicada, sem mudar a visibilidade.
+
+A migração `PublicMovieLists` inicia todas as playlists como privadas. Apenas o titular pode enviar `PUT /api/me/lists/{id}/visibility` com `{"isPublic":true}` ou `false`. O perfil inclui apenas resumos das playlists publicadas. `GET /api/profiles/{id}/lists/{listId}?page=1` consulta os cartazes em páginas de 12, verificando titular, conta ativa e publicação a cada leitura. Essa opção não modifica a privacidade dos favoritos.
 
 A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avaliações anteriores como sem spoiler. Os endpoints abaixo usam a conta autenticada e as permissões da tela correspondente.
 
 | Rota | Uso |
 | --- | --- |
-| `GET /api/me/lists`, `POST /api/me/lists` | Consultar as próprias listas ou criar com `{ "name": "Fim de semana" }`. O campo opcional `movieId` inclui o primeiro filme na mesma gravação. |
-| `PUT /api/me/lists/{id}`, `DELETE /api/me/lists/{id}` | Renomear ou excluir uma lista do titular. |
+| `GET /api/me/lists`, `POST /api/me/lists` | Consultar as próprias playlists ou criar com `{ "name": "Fim de semana" }`. O campo opcional `movieId` inclui o primeiro filme na mesma gravação. |
+| `PUT /api/me/lists/{id}`, `DELETE /api/me/lists/{id}` | Renomear ou excluir uma playlist do titular. |
 | `PUT /api/me/lists/{id}/movies/{movieId}`, `DELETE` na mesma rota | Incluir ou remover um filme sem alterar os favoritos. |
 | `PUT /api/me/highlights` | `movieIds` recebe de zero a quatro favoritos distintos, na ordem de exibição. Remover um favorito também retira seu destaque. O perfil público respeita `shareFavorites`. |
 | `GET /api/me/following`, `PUT` ou `DELETE /api/me/following/{authorId}` | Consultar quem você segue, seguir ou deixar de seguir. |

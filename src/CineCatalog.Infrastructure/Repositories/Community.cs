@@ -24,7 +24,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
         if (id.HasValue)
         {
             list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
-                ?? throw new NotFoundException("Lista não encontrada.");
+                ?? throw new NotFoundException("Playlist não encontrada.");
             list.Rename(name);
         }
         else
@@ -39,7 +39,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
             db.Add(list);
         }
         if (await Owned(owner).AnyAsync(l => l.Id != list.Id && l.Name.ToLower() == list.Name.ToLower(), ct))
-            throw new ConflictException("Você já tem uma lista com esse nome.");
+            throw new ConflictException("Você já tem uma playlist com esse nome.");
         await db.SaveChangesAsync(ct);
         return list.Id;
     }
@@ -47,9 +47,9 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     public async Task ReorderAsync(Guid owner, Guid id, long version, Guid[] ids, CancellationToken ct)
     {
         var list = await Owned(owner).Include(l => l.Items).SingleOrDefaultAsync(l => l.Id == id, ct)
-            ?? throw new NotFoundException("Lista não encontrada.");
+            ?? throw new NotFoundException("Playlist não encontrada.");
         if (list.OrderVersion != version)
-            throw new ConflictException("A lista mudou. Reabra a ordenação antes de tentar novamente.");
+            throw new ConflictException("A playlist mudou. Reabra a ordenação antes de tentar novamente.");
         list.Reorder(ids);
         await db.SaveChangesAsync(ct);
     }
@@ -57,7 +57,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     public async Task SetVisibilityAsync(Guid owner, Guid id, bool isPublic, CancellationToken ct)
     {
         var list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
-            ?? throw new NotFoundException("Lista não encontrada.");
+            ?? throw new NotFoundException("Playlist não encontrada.");
         list.SetVisibility(isPublic);
         await db.SaveChangesAsync(ct);
     }
@@ -65,7 +65,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     public async Task DeleteListAsync(Guid owner, Guid id, CancellationToken ct)
     {
         var list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
-            ?? throw new NotFoundException("Lista não encontrada.");
+            ?? throw new NotFoundException("Playlist não encontrada.");
         db.Remove(list);
         await db.SaveChangesAsync(ct);
     }
@@ -73,7 +73,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     public async Task SetMembershipAsync(Guid owner, Guid listId, Guid movieId, bool include, CancellationToken ct)
     {
         var list = await Owned(owner).Include(l => l.Items).SingleOrDefaultAsync(l => l.Id == listId, ct)
-            ?? throw new NotFoundException("Lista não encontrada.");
+            ?? throw new NotFoundException("Playlist não encontrada.");
         var movie = await db.Movies.FindAsync([movieId], ct) ?? throw new NotFoundException("Filme não encontrado.");
         list.SetMembership(movie, include);
         await db.SaveChangesAsync(ct);

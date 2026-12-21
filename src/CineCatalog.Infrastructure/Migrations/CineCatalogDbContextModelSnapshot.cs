@@ -633,7 +633,7 @@ namespace CineCatalog_API.Migrations
                             Key = "lists",
                             Path = "/listas",
                             RequiresAccount = true,
-                            Title = "Listas personalizadas"
+                            Title = "Playlists"
                         },
                         new
                         {

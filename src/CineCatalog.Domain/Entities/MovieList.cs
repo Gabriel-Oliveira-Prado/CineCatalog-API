@@ -2,7 +2,7 @@ using CineCatalog_API.Domain.Exceptions;
 
 namespace CineCatalog_API.Domain.Entities;
 
-// Uma lista nasce privada e é independente dos favoritos e de "Quero assistir".
+// Uma playlist nasce privada e é independente dos favoritos e de "Quero assistir".
 public sealed class MovieList
 {
     private readonly List<MovieListItem> _items = [];
@@ -49,7 +49,7 @@ public sealed class MovieList
     {
         var byId = _items.ToDictionary(i => i.MovieId);
         if (ids.Count != byId.Count || !byId.Keys.ToHashSet().SetEquals(ids))
-            throw new DomainValidationException("Informe cada filme da lista uma única vez.");
+            throw new DomainValidationException("Informe cada filme da playlist uma única vez.");
         for (int i = 0; i < ids.Count; i++) byId[ids[i]].MoveTo(i);
         OrderVersion++;
     }
