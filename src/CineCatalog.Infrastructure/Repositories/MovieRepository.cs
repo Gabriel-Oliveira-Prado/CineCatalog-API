@@ -50,7 +50,7 @@ public sealed class MovieRepository : IMovieRepository
         string? sortBy,
         bool isDescending,
         int[]? highlights = null,
-        int? providerId = null)
+        int? providerId = null, int? grade = null)
     {
         // StreamingPlatforms é um objeto de valor serializado. Compara o ID inteiro antes do COUNT.
         IQueryable<Movie> source = _context.Movies;
@@ -132,6 +132,11 @@ public sealed class MovieRepository : IMovieRepository
         {
             query = query.Where(movie => movie.ReleaseYear == releaseYear.Value);
         }
+
+        // Faixa da letra exibida: em caso de empate a média sobe para a próxima nota.
+        if (grade is int value)
+            query = query.Where(movie => movie.ReviewsCount > 0 &&
+                movie.AverageRating >= value - 0.5 && movie.AverageRating < value + 0.5);
 
         if (minRating.HasValue)
         {

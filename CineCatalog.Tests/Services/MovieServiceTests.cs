@@ -44,7 +44,7 @@ public sealed class MovieServiceTests
         var movie = CreateMovie(Guid.NewGuid());
         var viewer = Guid.NewGuid();
         _movieRepository.Setup(r => r.GetFilteredAndPaginatedAsync(null, null, null, null, null, null,
-                query.PageNumber, query.PageSize, query.SortBy, query.IsDescending, null, null))
+                query.PageNumber, query.PageSize, query.SortBy, query.IsDescending, null, null, null))
             .ReturnsAsync(((IReadOnlyList<Movie>)new[] { movie }, 1));
         _reviewRepository.Setup(r => r.RatingsAsync(viewer, It.IsAny<Guid[]>()))
             .ReturnsAsync(new Dictionary<Guid, int> { [movie.Id] = 5 });

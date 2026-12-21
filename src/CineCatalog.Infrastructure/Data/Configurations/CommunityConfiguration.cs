@@ -21,6 +21,7 @@ public sealed class CommunityConfiguration : IEntityTypeConfiguration<MovieList>
     {
         b.ToTable("MovieLists");
         b.HasKey(l => l.Id);
+        b.Property(l => l.IsPublic).HasDefaultValue(false);
         b.Property(l => l.Name).HasMaxLength(80);
         b.HasIndex(l => new { l.UserId, l.Name }).IsUnique();
         b.HasOne<User>().WithMany().HasForeignKey(l => l.UserId);

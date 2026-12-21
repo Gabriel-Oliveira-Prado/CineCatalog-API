@@ -13,11 +13,11 @@
 
 <img src="docs/screenshots/filme.jpg" width="100%" alt="Ficha de filme na interface conectada à API pelo Docker Compose" />
 
-A ficha reúne os dados do filme, elenco, notas e comentários. A API também oferece busca por relevância, filtros de streaming por região, recomendações, listas privadas e um feed de avaliações. O catálogo e as imagens usam dados do TMDB.
+A ficha reúne os dados do filme, elenco, notas e comentários. A API também oferece busca por relevância, filtros de streaming por região, recomendações, listas com publicação opcional e um feed de avaliações. O catálogo e as imagens usam dados do TMDB.
 
 A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /api/watchlist/{movieId}`. A migração `AddWatchlist` cria a tabela da nova lista sem copiar ou alterar os favoritos existentes.
 
-**Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Na página pública, favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `stars=1..5` filtra antes da paginação. Não há diretório de pessoas.
+**Perfis sociais:** `GET /api/profiles/me` usa a sessão autenticada para abrir “Meu perfil”. Já `GET /api/profiles/{id}?favoritesPage=1&reviewsPage=1` consulta um perfil público por ID. Ambos retornam nome, avatar, filmes avaliados, notas e comentários. Na página pública, favoritos aparecem apenas se o titular habilitar `shareFavorites` nas preferências (`PUT /api/profiles/me/preferences`). A migração `SocialProfileAndMovieActivity` mantém a opção desligada para contas existentes. E-mail e Quero assistir nunca fazem parte da resposta pública. O parâmetro opcional `grade=1..6` filtra antes da paginação. Não há diretório de pessoas.
 
 ### Curadoria e atividade do perfil
 
@@ -25,13 +25,19 @@ A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /
 - O tempo estimado soma uma vez cada título avaliado ou favoritado com duração conhecida. A consulta pública não inclui favoritos privados, nem nos totais. O calendário agrega 365 dias no horário de Brasília: ações privadas em `me`, apenas datas das avaliações públicas nos outros perfis.
 - `GET /api/profiles/{id}/comments?page=1&oldest=true` ordena pelos mais antigos antes da paginação; por padrão, os mais recentes aparecem primeiro. Cada página devolve até quatro textos.
 
+### Notas em letras
+
+O campo `rating` das avaliações preserva os inteiros anteriores: F=1, D=2, C=3, B=4, A=5. S=6 é a nova nota máxima. Sem avaliações, a média é zero e o filme não pertence a nenhuma letra. No catálogo, `Grade=1` busca somente F e `Grade=6` busca S. A média é arredondada para a letra mais próxima (5,5 é S) antes da paginação. A nota faz parte da chave de cache. No perfil, `grade` filtra pela nota individual, sem arredondamento; o parâmetro anterior `stars` continua aceito.
+
 ### Listas, destaques e perfis seguidos
+
+A migração `PublicMovieLists` inicia todas as listas como privadas. Apenas o titular pode enviar `PUT /api/me/lists/{id}/visibility` com `{"isPublic":true}` ou `false`. O perfil inclui apenas resumos das listas publicadas. `GET /api/profiles/{id}/lists/{listId}?page=1` consulta os cartazes em páginas de 12, verificando titular, conta ativa e publicação a cada leitura. Essa opção não modifica a privacidade dos favoritos.
 
 A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avaliações anteriores como sem spoiler. Os endpoints abaixo usam a conta autenticada e as permissões da tela correspondente.
 
 | Rota | Uso |
 | --- | --- |
-| `GET /api/me/lists`, `POST /api/me/lists` | Consultar listas privadas ou criar com `{ "name": "Fim de semana" }`. O campo opcional `movieId` inclui o primeiro filme na mesma gravação. |
+| `GET /api/me/lists`, `POST /api/me/lists` | Consultar as próprias listas ou criar com `{ "name": "Fim de semana" }`. O campo opcional `movieId` inclui o primeiro filme na mesma gravação. |
 | `PUT /api/me/lists/{id}`, `DELETE /api/me/lists/{id}` | Renomear ou excluir uma lista do titular. |
 | `PUT /api/me/lists/{id}/movies/{movieId}`, `DELETE` na mesma rota | Incluir ou remover um filme sem alterar os favoritos. |
 | `PUT /api/me/highlights` | `movieIds` recebe de zero a quatro favoritos distintos, na ordem de exibição. Remover um favorito também retira seu destaque. O perfil público respeita `shareFavorites`. |
@@ -40,7 +46,7 @@ A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avali
 
 Ao criar ou editar uma avaliação, envie `hasSpoiler: true` para que o site oculte o texto até o leitor optar por vê-lo. O conteúdo da avaliação continua público.
 
-Cada perfil traz os quatro comentários mais recentes e `hasMoreComments`. Para continuar, use `GET /api/profiles/{id}/comments?page=2`. O resultado contém `items` e `hasNextPage`, sem depender do filtro de estrelas dos cartazes.
+Cada perfil traz os quatro comentários mais recentes e `hasMoreComments`. Para continuar, use `GET /api/profiles/{id}/comments?page=2`. O resultado contém `items` e `hasNextPage`, sem depender do filtro de notas dos cartazes.
 
 ### Kafka opcional, sem chat
 
@@ -87,7 +93,7 @@ Principais características:
 - domínio rico, com estado encapsulado, fábricas, comportamentos e value objects;
 - portas de entrada para os casos de uso e portas de saída para persistência, segurança, relógio e catálogo externo;
 - adaptadores HTTP, EF Core/SQL Server, BCrypt, JWT e TMDb;
-- avaliações de **1 a 5**, controladas pelo agregado `Movie`;
+- avaliações de **1 a 6**, controladas pelo agregado `Movie`;
 - sessão JWT com refresh token rotacionado e armazenado apenas como hash;
 - resiliência do cliente TMDb com fallback, circuit breaker e timeout;
 - migrações e seed idempotente na inicialização, sem apagar dados.
@@ -174,7 +180,7 @@ As propriedades das entidades possuem setters privados. Os serviços de aplicaç
 - lista de filmes em alta obtida e importada pelo adaptador externo;
 - consulta de disponibilidade de streaming por região, persistindo o catálogo normalizado quando aplicável;
 - CRUD autenticado de filmes e gêneros;
-- avaliações com nota de **1 a 5** e comentário opcional de até 2.000 caracteres;
+- avaliações com nota de **1 a 6** e comentário opcional de até 2.000 caracteres;
 - uma avaliação por usuário e filme; somente o autor pode editá-la ou removê-la;
 - favoritos exclusivos por usuário e filme;
 - cadastro, login, refresh, logout, perfil, troca de senha e exclusão de conta.
@@ -289,7 +295,7 @@ Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swa
 | `POST` | `/` | Admin | Cria manualmente um filme |
 | `PUT` | `/{id}` | Admin | Atualiza um filme |
 | `DELETE` | `/{id}` | Admin | Remove um filme e retorna `204` |
-| `POST` | `/{id}/reviews` | JWT | Adiciona avaliação com nota de **1 a 5** |
+| `POST` | `/{id}/reviews` | JWT | Adiciona avaliação com nota de **1 a 6** |
 | `GET` | `/{id}/reviews` | Público | Lista avaliações do filme |
 | `PUT` | `/{id}/reviews/{reviewId}` | JWT, autor | Atualiza uma avaliação própria |
 | `DELETE` | `/{id}/reviews/{reviewId}` | JWT, autor | Remove uma avaliação própria e retorna `204` |
@@ -303,6 +309,7 @@ Parâmetros de `GET /api/Movies`:
 | `Genre` | `string` | Nome exato do gênero, sem diferenciar maiúsculas/minúsculas |
 | `Director` | `string` | Trecho do nome do diretor |
 | `ReleaseYear` | `int` | Ano exato |
+| `Grade` | `int` | Letra da média, de F (1) a S (6) |
 | `MinRating` | `double` | Média mínima das avaliações |
 | `MinDuration` | `int` | Duração mínima em minutos |
 | `PageNumber` | `int` | Página; padrão `1` |
@@ -547,7 +554,7 @@ ORDER BY s.[Path];
 - `GET /api/movies/{id}/collection` exibe a coleção cadastrada no TMDB em ordem de lançamento. Filmes sem data aparecem no final. Retorna 204 quando não há coleção com mais de um título.
 - `GET /api/movies/recommendations` requer autenticação. Calcula afinidade por gênero no acervo local, somando três pontos por favorito e a diferença entre cada nota e três. Exclui títulos já avaliados ou favoritados e devolve até 12 filmes, sem cache compartilhado.
 - O filtro de streaming usa a região configurada (BR por padrão). Ele complementa o acervo com até 20 referências populares da plataforma ou consulta as ofertas dos títulos da pesquisa. Não é uma listagem exaustiva do catálogo do serviço.
-- Os perfis retornam `recentComments` (até quatro avaliações com comentário) e `stats`, sem aplicar o filtro de estrelas. A estimativa de tempo soma a duração conhecida dos filmes avaliados uma vez por título; não há medição de reprodução. Os gêneros consideram notas públicas de quatro ou cinco estrelas.
+- Os perfis retornam `recentComments` (até quatro avaliações com comentário) e `stats`, sem aplicar o filtro de notas. A estimativa de tempo soma a duração conhecida dos filmes avaliados uma vez por título; não há medição de reprodução. Os gêneros consideram notas públicas de B, A ou S.
 
 ### Personalização do perfil público
 

@@ -27,6 +27,15 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         return new CommentPage(comments.Take(size).ToList(), comments.Count > size);
     }
 
+    // Revalida a publicação em cada página, até quando o visitante conhece o ID da lista.
+    private IQueryable<MovieList> Published(Guid id) => db.Set<MovieList>().AsNoTracking()
+        .Where(l => l.UserId == id && l.IsPublic && db.Users.Any(u => u.Id == l.UserId && u.IsActive));
+
+    public Task<PagedResult<ProfileMovie>> PublicListAsync(Guid id, Guid listId, int page, CancellationToken ct) =>
+        Page(Published(id).Where(l => l.Id == listId).SelectMany(l => l.Movies)
+            .OrderBy(m => m.Title).ThenBy(m => m.Id)
+            .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)), page, ct);
+
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
@@ -39,7 +48,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .OrderBy(f => f.Movie.Title).ThenBy(f => f.MovieId)
             .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear, f.Movie.AverageRating)), favoritesPage, ct) : null;
         var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
-        // Totais independentes da página e do filtro de estrelas.
+        // Totais independentes da página e do filtro de notas.
         var ratings = await rows.Select(r => new { r.Rating, Genres = r.Movie.Genres.Select(g => g.Name).ToList() })
             .ToListAsync(ct);
         var topGenres = ratings.Where(r => r.Rating.Value >= 4).SelectMany(r => r.Genres)
@@ -75,8 +84,10 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         var picks = await db.Set<ProfileRecommendation>().Where(p => p.UserId == id)
             .OrderBy(p => p.Position).Select(p => p.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
+        var lists = await Published(id).OrderBy(l => l.Name)
+            .Select(l => new ProfileList(l.Id, l.Name, l.Movies.Count)).ToListAsync(ct);
         return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers,
-            comments.HasNextPage, person.ShareFavorites, picks, days);
+            comments.HasNextPage, person.ShareFavorites, picks, days, lists);
     }
 
     public async Task RecommendAsync(Guid owner, Guid[] movies, CancellationToken ct)

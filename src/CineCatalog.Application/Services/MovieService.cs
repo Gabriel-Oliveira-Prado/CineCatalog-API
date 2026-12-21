@@ -63,12 +63,12 @@ public sealed class MovieService : IMovieService
         {
             var (movies, total) = await _movieRepository.GetFilteredAndPaginatedAsync(
                 q.Search, q.Genre, q.Director, q.ReleaseYear, q.MinRating, q.MinDuration, q.PageNumber,
-                q.PageSize, q.SortBy, q.IsDescending, highlights, q.ProviderId);
+                q.PageSize, q.SortBy, q.IsDescending, highlights, q.ProviderId, q.Grade);
             return new(movies.Select(EntityMapper.ToResponse).ToList(), total, q.PageNumber, q.PageSize);
         }
 
         var key = (q.Search, q.Genre, q.Director, q.ReleaseYear, q.MinRating, q.MinDuration, q.PageNumber,
-            q.PageSize, q.SortBy, q.IsDescending, q.ProviderId, string.Join(",", highlights ?? []));
+            q.PageSize, q.SortBy, q.IsDescending, q.ProviderId, q.Grade, string.Join(",", highlights ?? []));
         var result = _cache is null ? await LoadPage()
             : await _cache.ReadAsync(key, TimeSpan.FromSeconds(60), LoadPage);
         if (userId is not Guid viewer || !result.Items.Any()) return result;

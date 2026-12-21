@@ -29,6 +29,15 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
         return NoContent();
     }
 
+    public record ListVisibility([property: System.Text.Json.Serialization.JsonRequired] bool IsPublic);
+
+    [HttpPut("lists/{id:guid}/visibility"), RequiresScreen("lists")]
+    public async Task<IActionResult> SetVisibility(Guid id, ListVisibility body, CancellationToken ct)
+    {
+        await community.SetVisibilityAsync(Owner, id, body.IsPublic, ct);
+        return NoContent();
+    }
+
     [HttpDelete("lists/{id:guid}"), RequiresScreen("lists")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {

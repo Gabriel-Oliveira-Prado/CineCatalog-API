@@ -48,7 +48,7 @@ O projeto `CineCatalog.Tests/Architecture/ArchitectureTests.cs` protege essas re
 ### Value objects
 
 - `EmailAddress`: normaliza o e-mail para minúsculas e valida seu formato.
-- `ReviewScore`: representa exclusivamente notas inteiras de **1 a 5**.
+- `ReviewScore`: representa exclusivamente notas inteiras de **1 a 6** (F, D, C, B, A, S).
 - `MovieMetadata`: normaliza e valida metadados manuais e externos, incluindo limites, ano, duração e URLs HTTP/HTTPS.
 - `StreamingCatalog` e `StreamingOffer`: normalizam, agrupam e ordenam ofertas de streaming sem expor JSON ou detalhes do provedor ao domínio.
 

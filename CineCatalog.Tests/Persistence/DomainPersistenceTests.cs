@@ -158,6 +158,37 @@ public sealed class DomainPersistenceTests
     }
 
     [Fact]
+    public async Task Filtro_de_nota_separa_F_de_nao_avaliados_e_arredonda_empate_para_S()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var owner = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("cinema@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Outro", EmailAddress.Create("other@example.org"), "hash", now);
+        var movie = CreateMovie(Guid.NewGuid(), now);
+        db.AddRange(owner, other, movie);
+        await db.SaveChangesAsync();
+        var low = CreateMovie(Guid.NewGuid(), now, "Nota F", movie.Genres.Single());
+        var high = CreateMovie(Guid.NewGuid(), now, "Entre A e S", movie.Genres.Single());
+        low.AddReview(Guid.NewGuid(), owner.Id, ReviewScore.From(1), "", now);
+        high.AddReview(Guid.NewGuid(), owner.Id, ReviewScore.From(6), "", now);
+        high.AddReview(Guid.NewGuid(), other.Id, ReviewScore.From(5), "", now);
+        db.AddRange(low, high);
+        await db.SaveChangesAsync();
+        var catalog = new MovieRepository(db);
+        var f = await catalog.GetFilteredAndPaginatedAsync(null, null, null, null, null, null, 1, 10, null, false, grade: 1);
+        f.Movies.Should().ContainSingle(m => m.Id == low.Id);
+        var top = await catalog.GetFilteredAndPaginatedAsync(null, null, null, null, null, null, 1, 10, null, false, grade: 6);
+        top.Movies.Should().ContainSingle(m => m.Id == high.Id);
+        var profiles = new SocialProfiles(db);
+        (await profiles.ReadAsync(owner.Id, 1, 1, default, 6))!.Reviews.Items.Should().ContainSingle(r => r.MovieId == high.Id);
+        (await profiles.ReadAsync(owner.Id, 1, 1, default, 1))!.Reviews.Items.Should().ContainSingle(r => r.MovieId == low.Id);
+    }
+
+    [Fact]
     public async Task Listas_sao_privadas_e_incluir_o_mesmo_filme_duas_vezes_nao_duplica()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -176,6 +207,18 @@ public sealed class DomainPersistenceTests
         db.ChangeTracker.Clear();
         var list = (await community.ListsAsync(owner.Id, default)).Single();
         list.Name.Should().Be("Sábado");
+        list.IsPublic.Should().BeFalse();
+        var profiles = new SocialProfiles(db);
+        (await profiles.PublicListAsync(owner.Id, id, 1, default)).Items.Should().BeEmpty();
+        await Assert.ThrowsAsync<NotFoundException>(() => community.SetVisibilityAsync(other.Id, id, true, default));
+        await community.SetVisibilityAsync(owner.Id, id, true, default);
+        db.ChangeTracker.Clear();
+        (await profiles.ReadAsync(owner.Id, 1, 1, default))!.Lists.Should().ContainSingle(l => l.Id == id && l.Count == 1);
+        (await profiles.PublicListAsync(other.Id, id, 1, default)).Items.Should().BeEmpty();
+        (await profiles.PublicListAsync(owner.Id, id, 1, default)).Items.Should().ContainSingle(m => m.Id == movie.Id);
+        await community.SetVisibilityAsync(owner.Id, id, false, default);
+        (await profiles.ReadAsync(owner.Id, 1, 1, default))!.Lists.Should().BeEmpty();
+        (await profiles.PublicListAsync(owner.Id, id, 1, default)).Items.Should().BeEmpty();
         list.Movies.Should().ContainSingle(m => m.Id == movie.Id);
         (await community.ListsAsync(other.Id, default)).Should().BeEmpty();
         await Assert.ThrowsAsync<NotFoundException>(() => community.DeleteListAsync(other.Id, id, default));

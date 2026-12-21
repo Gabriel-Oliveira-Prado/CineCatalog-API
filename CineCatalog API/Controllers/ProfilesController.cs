@@ -60,12 +60,17 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
 
     [HttpGet("me"), Authorize, RequiresScreen("profile")]
     public async Task<IActionResult> Mine([FromQuery, Range(1, 1000000)] int favoritesPage = 1,
-        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
+        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,6)] int? stars = null, CancellationToken ct = default,
+        [FromQuery, Range(1,6)] int? grade = null)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
-        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars, own: true);
+        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, grade ?? stars, own: true);
         return result is null ? Unauthorized() : Ok(result);
     }
+
+    [HttpGet("{id:guid}/lists/{listId:guid}"), AllowAnonymous]
+    public async Task<IActionResult> PublicList(Guid id, Guid listId, [FromQuery, Range(1, 1000000)] int page = 1,
+        CancellationToken ct = default) => Ok(await profiles.PublicListAsync(id, listId, page, ct));
 
     [HttpGet("{id:guid}/comments"), AllowAnonymous]
     public Task<CommentPage> Comments(Guid id, [FromQuery, Range(1, 1000000)] int page = 1, CancellationToken ct = default,
@@ -73,9 +78,10 @@ public sealed class ProfilesController(ISocialProfiles profiles) : ControllerBas
 
     [HttpGet("{id:guid}"), AllowAnonymous]
     public async Task<IActionResult> Get(Guid id, [FromQuery, Range(1, 1000000)] int favoritesPage = 1,
-        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,5)] int? stars = null, CancellationToken ct = default)
+        [FromQuery, Range(1, 1000000)] int reviewsPage = 1, [FromQuery, Range(1,6)] int? stars = null, CancellationToken ct = default,
+        [FromQuery, Range(1,6)] int? grade = null)
     {
-        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, stars);
+        var result = await profiles.ReadAsync(id, favoritesPage, reviewsPage, ct, grade ?? stars);
         return result is null ? NotFound() : Ok(result);
     }
 

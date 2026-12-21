@@ -100,6 +100,8 @@ namespace CineCatalog_API.Application.DTOs
         public string? Director { get; set; }
         public int? ReleaseYear { get; set; }
         public double? MinRating { get; set; }
+        [System.ComponentModel.DataAnnotations.Range(1, 6)]
+        public int? Grade { get; set; }
         public int? MinDuration { get; set; }
 
         public int PageNumber

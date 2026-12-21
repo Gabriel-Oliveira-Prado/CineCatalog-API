@@ -11,11 +11,15 @@ public sealed record ReviewScore
 
     public int Value { get; }
 
+    // A escala mantém os valores históricos: F=1, D=2, C=3, B=4, A=5 e S=6.
+    public const int MaxValue = 6;
+    public const string InvalidMessage = "Escolha uma nota: S, A, B, C, D ou F.";
+
     public static ReviewScore From(int value)
     {
-        if (value is < 1 or > 5)
+        if (value is < 1 or > MaxValue)
         {
-            throw new DomainValidationException("A avaliação deve ser uma nota de 1 a 5.");
+            throw new DomainValidationException(InvalidMessage);
         }
 
         return new ReviewScore(value);

@@ -15,7 +15,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     public Task<List<PersonalList>> ListsAsync(Guid owner, CancellationToken ct) =>
         Owned(owner).AsNoTracking().OrderBy(l => l.Name)
             .Select(l => new PersonalList(l.Id, l.Name, l.Movies.OrderBy(m => m.Title)
-                .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToList()))
+                .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToList(), l.IsPublic))
             .ToListAsync(ct);
 
     public async Task<Guid> SaveListAsync(Guid owner, Guid? id, string name, CancellationToken ct, Guid? firstMovie = null)
@@ -42,6 +42,14 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
             throw new ConflictException("Você já tem uma lista com esse nome.");
         await db.SaveChangesAsync(ct);
         return list.Id;
+    }
+
+    public async Task SetVisibilityAsync(Guid owner, Guid id, bool isPublic, CancellationToken ct)
+    {
+        var list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
+            ?? throw new NotFoundException("Lista não encontrada.");
+        list.SetVisibility(isPublic);
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task DeleteListAsync(Guid owner, Guid id, CancellationToken ct)

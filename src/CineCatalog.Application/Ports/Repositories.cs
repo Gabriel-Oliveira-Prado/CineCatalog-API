@@ -21,7 +21,7 @@ public interface IMovieRepository
         string? sortBy,
         bool isDescending,
         int[]? highlights = null,
-        int? providerId = null);
+        int? providerId = null, int? grade = null);
     Task<IReadOnlyList<Movie>> GetImportCandidatesAsync(IReadOnlyList<ExternalMovieReference> references);
     Task<IReadOnlyList<Movie>> RecommendAsync(Guid userId, CancellationToken ct);
     Task<IReadOnlyList<Movie>> SimilarAsync(Guid film, CancellationToken ct);

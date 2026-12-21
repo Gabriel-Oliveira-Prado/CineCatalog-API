@@ -2,7 +2,7 @@ using CineCatalog_API.Domain.Exceptions;
 
 namespace CineCatalog_API.Domain.Entities;
 
-// Uma lista é privada e independente dos favoritos e de "Quero assistir".
+// Uma lista nasce privada e é independente dos favoritos e de "Quero assistir".
 public sealed class MovieList
 {
     private readonly List<Movie> _movies = [];
@@ -10,6 +10,9 @@ public sealed class MovieList
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
     public string Name { get; private set; } = "";
+    public bool IsPublic { get; private set; }
+    public void SetVisibility(bool isPublic) => IsPublic = isPublic;
+
     public IReadOnlyCollection<Movie> Movies => _movies;
 
     public static MovieList Create(Guid userId, string name)

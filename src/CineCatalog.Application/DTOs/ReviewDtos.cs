@@ -7,14 +7,14 @@ namespace CineCatalog_API.Application.DTOs
     public class ReviewCreateRequest
     {
         public bool HasSpoiler { get; set; }
-        public int Rating { get; set; } // 1 to 5
+        public int Rating { get; set; } // F=1, D=2, C=3, B=4, A=5, S=6
         public string Comment { get; set; } = string.Empty;
     }
 
     public class ReviewUpdateRequest
     {
         public bool? HasSpoiler { get; set; }
-        public int Rating { get; set; } // 1 to 5
+        public int Rating { get; set; } // F=1, D=2, C=3, B=4, A=5, S=6
         public string Comment { get; set; } = string.Empty;
     }
 

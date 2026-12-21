@@ -16,7 +16,7 @@ public sealed class ReviewScoreTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(5)]
+    [InlineData(6)]
     public void From_ShouldAcceptBoundaryScores(int value)
     {
         ReviewScore.From(value).Value.Should().Be(value);
@@ -25,8 +25,8 @@ public sealed class ReviewScoreTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    [InlineData(6)]
-    public void From_ShouldRejectScoresOutsideOneToFive(int value)
+    [InlineData(7)]
+    public void From_ShouldRejectScoresOutsideOneToSix(int value)
     {
         Action act = () => ReviewScore.From(value);
 

@@ -1,3 +1,4 @@
+using CineCatalog_API.Domain.ValueObjects;
 using FluentValidation;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Domain.Entities;
@@ -9,7 +10,7 @@ namespace CineCatalog_API.Application.Validators
         public ReviewCreateRequestValidator()
         {
             RuleFor(x => x.Rating)
-                .InclusiveBetween(1, 5).WithMessage("A avaliação deve ser uma nota de 1 a 5.");
+                .InclusiveBetween(1, ReviewScore.MaxValue).WithMessage(ReviewScore.InvalidMessage);
 
             RuleFor(x => x.Comment).Custom((comment, context) =>
             {
@@ -23,7 +24,7 @@ namespace CineCatalog_API.Application.Validators
         public ReviewUpdateRequestValidator()
         {
             RuleFor(x => x.Rating)
-                .InclusiveBetween(1, 5).WithMessage("A avaliação deve ser uma nota de 1 a 5.");
+                .InclusiveBetween(1, ReviewScore.MaxValue).WithMessage(ReviewScore.InvalidMessage);
 
             RuleFor(x => x.Comment).Custom((comment, context) =>
             {
