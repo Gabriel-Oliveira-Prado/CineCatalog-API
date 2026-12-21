@@ -184,8 +184,50 @@ public sealed class DomainPersistenceTests
         var top = await catalog.GetFilteredAndPaginatedAsync(null, null, null, null, null, null, 1, 10, null, false, grade: 6);
         top.Movies.Should().ContainSingle(m => m.Id == high.Id);
         var profiles = new SocialProfiles(db);
+        var personal = (await profiles.ReadAsync(owner.Id, 1, 1, default, own: true))!;
+        var topReview = personal.Tiers.Single(t => t.Rating == 6).Items.Single();
+        topReview.Rating.Should().Be(6);
+        topReview.AverageRating.Should().Be(5.5);
+        topReview.ReviewsCount.Should().Be(2);
         (await profiles.ReadAsync(owner.Id, 1, 1, default, 6))!.Reviews.Items.Should().ContainSingle(r => r.MovieId == high.Id);
         (await profiles.ReadAsync(owner.Id, 1, 1, default, 1))!.Reviews.Items.Should().ContainSingle(r => r.MovieId == low.Id);
+    }
+
+    [Fact]
+    public async Task Faixas_do_perfil_incluem_notas_fora_da_primeira_pagina_e_limitam_cartazes()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var author = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("test@example.org"), "hash", now);
+        var other = User.Register(Guid.NewGuid(), "Visitante", EmailAddress.Create("other@example.org"), "hash", now);
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        db.AddRange(author, other);
+        for (var i = 0; i < 14; i++)
+        {
+            var movie = CreateMovie(Guid.NewGuid(), now, $"Filme {i}", genre);
+            movie.AddReview(Guid.NewGuid(), author.Id, ReviewScore.From(i == 0 ? 1 : 6), "Excelente", now.AddMinutes(i));
+            movie.AddReview(Guid.NewGuid(), other.Id, ReviewScore.From(2), "", now);
+            db.Add(movie);
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var profiles = new SocialProfiles(db);
+        var profile = (await profiles.ReadAsync(author.Id, 1, 1, default))!;
+        profile.Tiers.Select(t => t.Rating).Should().Equal(6, 1);
+        var tier = profile.Tiers.First();
+        tier.TotalCount.Should().Be(13);
+        tier.Items.Should().HaveCount(8);
+        tier.Items.First().MovieTitle.Should().Be("Filme 13");
+        tier.Items.First().AverageRating.Should().Be(4);
+        profile.Tiers.Last().Items.Single().MovieTitle.Should().Be("Filme 0");
+        var page = (await profiles.ReadAsync(author.Id, 1, 2, default, 6))!;
+        page.Reviews.Items.Single().MovieTitle.Should().Be("Filme 1");
+        page.Reviews.Items.Single().AverageRating.Should().Be(4);
+        page.Tiers.Should().BeEmpty();
     }
 
     [Fact]

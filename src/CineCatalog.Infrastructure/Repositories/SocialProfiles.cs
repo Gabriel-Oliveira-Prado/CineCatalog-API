@@ -11,6 +11,7 @@ namespace CineCatalog_API.Infrastructure.Repositories;
 public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
 {
     private const int Size = 12;
+    private const int PreviewSize = 8;
 
     // Uma linha extra indica se há outra página, sem contar todos os comentários.
     public async Task<CommentPage> CommentsAsync(Guid id, int page, CancellationToken ct, bool oldest = false)
@@ -35,6 +36,29 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         Page(Published(id).Where(l => l.Id == listId).SelectMany(l => l.Movies)
             .OrderBy(m => m.Title).ThenBy(m => m.Id)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)), page, ct);
+
+    private static IQueryable<ProfileReview> ReviewCards(IQueryable<Review> rows) =>
+        rows.OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
+            .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear,
+                r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt, r.HasSpoiler,
+                r.Movie.AverageRating, r.Movie.ReviewsCount));
+
+    // UNION ALL limita a prévia por faixa no banco em uma consulta, sem depender de APPLY.
+    private static async Task<IReadOnlyList<ProfileTier>> ReadTiersAsync(IQueryable<Review> rows,
+        IReadOnlyDictionary<int, int> counts, CancellationToken ct)
+    {
+        var previewIds = counts.Keys.Select(value =>
+        {
+            var score = Domain.ValueObjects.ReviewScore.From(value);
+            return rows.Where(r => r.Rating == score)
+                .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
+                .Select(r => r.Id).Take(PreviewSize);
+        }).Aggregate((left, right) => left.Concat(right));
+
+        var cards = await ReviewCards(rows.Where(r => previewIds.Contains(r.Id))).ToListAsync(ct);
+        return cards.GroupBy(r => r.Rating).OrderByDescending(g => g.Key)
+            .Select(g => new ProfileTier(g.Key, counts[g.Key], g.ToArray())).ToArray();
+    }
 
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false)
     {
@@ -73,9 +97,16 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             var score = Domain.ValueObjects.ReviewScore.From(value);
             rows = rows.Where(r => r.Rating == score);
         }
-        var reviews = await Page(rows
-            .OrderByDescending(r => r.UpdatedAt ?? r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new ProfileReview(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Movie.ReleaseYear, r.Rating.Value, r.Comment, r.UpdatedAt ?? r.CreatedAt, r.HasSpoiler)), reviewsPage, ct);
+        var reviews = await Page(ReviewCards(rows), reviewsPage, ct);
+        IReadOnlyList<ProfileTier> tiers = [];
+        if (stars is null && reviewsPage == 1 && reviews.TotalCount > 0 && ratings.Count > 0)
+        {
+            // Quando cabe em uma página, não há necessidade de fazer outra consulta.
+            tiers = reviews.TotalCount <= Size
+                ? reviews.Items.GroupBy(r => r.Rating).OrderByDescending(g => g.Key)
+                    .Select(g => new ProfileTier(g.Key, g.Count(), g.Take(PreviewSize).ToArray())).ToArray()
+                : await ReadTiersAsync(rows, ratings.GroupBy(r => r.Rating.Value).ToDictionary(g => g.Key, g => g.Count()), ct);
+        }
         var highlights = await db.Set<FavoriteHighlight>().AsNoTracking()
             .Where(h => h.UserId == id && (own || h.Favorite.User.ShareFavorites))
             .OrderBy(h => h.Position).Select(h => h.Favorite.Movie)
@@ -87,7 +118,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         var lists = await Published(id).OrderBy(l => l.Name)
             .Select(l => new ProfileList(l.Id, l.Name, l.Movies.Count)).ToListAsync(ct);
         return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers,
-            comments.HasNextPage, person.ShareFavorites, picks, days, lists);
+            comments.HasNextPage, person.ShareFavorites, picks, days, lists, tiers);
     }
 
     public async Task RecommendAsync(Guid owner, Guid[] movies, CancellationToken ct)

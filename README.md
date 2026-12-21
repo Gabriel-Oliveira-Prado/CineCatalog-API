@@ -29,6 +29,16 @@ A lista privada **Quero assistir** usa `GET /api/watchlist` e `PUT` ou `DELETE /
 
 O campo `rating` das avaliações preserva os inteiros anteriores: F=1, D=2, C=3, B=4, A=5. S=6 é a nova nota máxima. Sem avaliações, a média é zero e o filme não pertence a nenhuma letra. No catálogo, `Grade=1` busca somente F e `Grade=6` busca S. A média é arredondada para a letra mais próxima (5,5 é S) antes da paginação. A nota faz parte da chave de cache. No perfil, `grade` filtra pela nota individual, sem arredondamento; o parâmetro anterior `stars` continua aceito.
 
+### Tier list e comparação de notas
+
+`GET /api/profiles/me` e `GET /api/profiles/{id}` retornam `reviews.items` com a nota do titular (`rating`), a média do filme (`averageRating`) e o total de avaliações da comunidade (`reviewsCount`). A média vem do agregado do filme e não depende da página visível nem do filtro do perfil.
+
+Na primeira página sem filtro, `tiers` agrupa as notas usadas, de S a F. Cada grupo tem `rating`, `totalCount` e até oito avaliações recentes em `items`. Para perfis que cabem na primeira página, a API reaproveita os resultados. Nos demais, limita os cartazes por nota no banco e reúne as prévias em uma consulta, sem uma chamada por filme. Assim, uma nota antiga aparece mesmo que não esteja na página mais recente.
+
+Use `?grade=6&reviewsPage=1` para percorrer os filmes com S. Com filtro ou nas páginas seguintes, leia `reviews` em vez de `tiers`. Não é necessária migração do banco.
+
+<img src="docs/screenshots/avaliacao.jpg" width="410" alt="Demonstração com dados fictícios: nota S do perfil e média geral A em 128 avaliações" />
+
 ### Listas, destaques e perfis seguidos
 
 A migração `PublicMovieLists` inicia todas as listas como privadas. Apenas o titular pode enviar `PUT /api/me/lists/{id}/visibility` com `{"isPublic":true}` ou `false`. O perfil inclui apenas resumos das listas publicadas. `GET /api/profiles/{id}/lists/{listId}?page=1` consulta os cartazes em páginas de 12, verificando titular, conta ativa e publicação a cada leitura. Essa opção não modifica a privacidade dos favoritos.
