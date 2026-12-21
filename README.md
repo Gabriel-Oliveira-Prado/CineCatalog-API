@@ -233,7 +233,10 @@ Somente um operador do banco deve atribuir o nível 2, após conferir o ID da co
 | GET /api/films/{id}/reviews?number=1 | Quatro avaliações por página, priorizando a do titular. |
 | POST /api/reports/{reviewId} | Denúncia autenticada de comentário de terceiro: Spam, Ofensa, Spoiler ou Outro. |
 | GET /api/admin/overview | Contas, suspensões, filmes, comentários, denúncias, atividade dos últimos sete dias (UTC), sincronização e métricas. |
-| GET /api/admin/{section}?page=1&q= | Busca em reports, movies, users ou audit, 12 por página. Em users, filter aceita active, suspended ou admin. |
+| GET /api/admin/overview?compact=true | Só a função autorizada, sem agregações de usuários. |
+| GET /api/admin/{section}?page=1&q=An | users, movies e audit exigem dois caracteres ou mais. Busca por prefixo ou ID exato de alvo na auditoria. Em users, filter aceita active, suspended ou admin. |
+| GET /api/admin/reports?filter=pending | Fila explícita (pending ou closed), com prefixo opcional. |
+| POST /api/admin/operations/refresh | Invalida o cache e retorna invalidated, queued e jobId. A entrada na fila do Hangfire não significa que a sincronização terminou. |
 | GET /api/admin/comments/authors?q=Ana&page=1 | Busca por prefixo do nome (mínimo de 2 caracteres); sem texto de comentários ou e-mail. |
 | GET /api/admin/comments?userId={id}&page=1 | Apenas daquele autor, em ordem recente, até 12 por página. Sem ID não há leitura de avaliações. |
 | PUT /api/admin/users/{id} | Suspender ou reativar uma conta comum. Suspender encerra a sessão e exige um motivo de 3 a 180 caracteres. |
@@ -244,7 +247,7 @@ Somente um operador do banco deve atribuir o nível 2, após conferir o ID da co
 
 O módulo de administração protege a própria conta e outras contas administrativas. A migração `CatalogRefreshAndAudit` inclui a trilha de auditoria. A alteração e seu evento são gravados no mesmo `SaveChanges`: responsável, operação, ID do alvo, data UTC e motivo quando informado. A trilha não copia o texto removido, credenciais ou tokens. Não inclua dados pessoais no motivo. O histórico começa com a instalação da migração.
 
-A visão geral e o cache consultam o resumo a cada minuto. A API contabiliza requisições, duração média, erros 5xx e respostas 429 por processo. Esses contadores e os do cache recomeçam no reinício; o histórico administrativo e a posição dos populares permanecem no SQL Server.
+As consultas de moderação só acontecem após pesquisa ou seleção explícita. Cada página retorna até 12 itens: o SQL lê um item extra para determinar se há próxima página sem contar a coleção inteira. A visão geral e o cache consultam o resumo a cada minuto. Uma trava por instância agrupa leituras simultâneas dos totais por 30 segundos. O resumo não contém nomes ou comentários e não é gravado no Redis. A API contabiliza requisições, duração média, erros 5xx e respostas 429 por processo. Esses contadores e os do cache recomeçam no reinício; o histórico administrativo e a posição dos populares permanecem no SQL Server.
 
 ### Busca inteligente e dados legados
 

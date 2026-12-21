@@ -3,6 +3,7 @@ using CineCatalog_API.Application.Administration;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Monitoring;
 using Hangfire;
+using CineCatalog_API.Application.Services;
 using Hangfire.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -38,9 +39,11 @@ public sealed class OperationsController(ICatalogCache cache, RequestStats stats
     public async Task<IActionResult> Refresh(CancellationToken ct)
     {
         cache.Refresh();
-        services.GetService<IRecurringJobManager>()?.Trigger("catalog-popular");
-        await Log("Atualização de cache solicitada",ct);
-        return Accepted();
+        var jobId = services.GetService<IBackgroundJobClient>()?
+            .Enqueue<RefreshPopularCatalog>(job => job.RunAsync(CancellationToken.None));
+        var queued = !string.IsNullOrEmpty(jobId);
+        await Log(queued ? "Cache invalidado e sincronização enfileirada" : "Cache invalidado sem sincronização",ct);
+        return Ok(new { invalidated = true, queued, jobId });
     }
 
     [HttpGet("jobs")]

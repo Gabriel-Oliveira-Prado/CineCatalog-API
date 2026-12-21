@@ -37,6 +37,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<AdminSession>();
 builder.Services.AddScoped<RefreshPopularCatalog>();
 builder.Services.AddSingleton<RequestStats>();
+builder.Services.AddSingleton<AdminSummary>();
 builder.Services.AddCatalogTracing(builder.Configuration);
 builder.Services.AddResponseCompression();
 

@@ -11,7 +11,7 @@ namespace CineCatalog_API.Controllers;
 
 [ApiController, Authorize, RequiresScreen("admin", true), Route("api/admin")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AdminController(IModeration service, AdminSession session, ICatalogCache cache, RequestStats stats) : ControllerBase
+public sealed class AdminController(IModeration service, AdminSession session, ICatalogCache cache, RequestStats stats, AdminSummary summary) : ControllerBase
 {
     public record Status([Required] bool? Active, [MaxLength(180)] string? Reason);
     public record Correction([Required, MaxLength(4000)] string Synopsis);
@@ -28,11 +28,11 @@ public sealed class AdminController(IModeration service, AdminSession session, I
             : throw new ForbiddenException("Área restrita.");
 
     [HttpGet("overview")]
-    public async Task<object> Overview(CancellationToken ct)
+    public async Task<object> Overview(CancellationToken ct, bool compact = false)
     {
         var role = session.Level.ToString();
-        if (!session.Allows("overview")) return new { role };
-        return new { role, catalog = await service.OverviewAsync(ct), requests = stats.Snapshot(), cache = cache.Stats };
+        if (compact || !session.Allows("overview")) return new { role };
+        return new { role, catalog = await summary.ReadAsync(service, ct), requests = stats.Snapshot(), cache = cache.Stats };
     }
 
     public record TeamRole([Required] string Role);

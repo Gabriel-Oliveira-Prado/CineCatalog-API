@@ -61,7 +61,11 @@ public class CatalogAndAuditTests
         var audit = (await service.ListAsync("audit","Gestor",1,null,default)).Items.Single();
         audit.TargetId.Should().Be(user.Id);
         audit.Reason.Should().Be("Spam");
-        (await service.ListAsync("users","",1,"suspended",default)).Items.Single().Id.Should().Be(user.Id);
+        foreach (var area in new[] { "users", "audit", "movies", "reports", "comments" })
+            (await service.ListAsync(area, "", 1, null, default)).Items.Should().BeEmpty();
+        (await service.ListAsync("users","L",1,null,default)).Items.Should().BeEmpty();
+        (await service.ListAsync("audit","",1,user.Id.ToString(),default)).Items.Should().ContainSingle();
+        (await service.ListAsync("users","le",1,"suspended",default)).Items.Single().Id.Should().Be(user.Id);
         (await service.OverviewAsync(default)).Suspended.Should().Be(1);
         await Assert.ThrowsAsync<CineCatalog_API.Application.Exceptions.ForbiddenException>(
             () => service.EndSessionAsync(actor.Id,actor.Id,default));
