@@ -14,8 +14,8 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
 
     public Task<List<PersonalList>> ListsAsync(Guid owner, CancellationToken ct) =>
         Owned(owner).AsNoTracking().OrderBy(l => l.Name)
-            .Select(l => new PersonalList(l.Id, l.Name, l.Movies.OrderBy(m => m.Title)
-                .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToList(), l.IsPublic))
+            .Select(l => new PersonalList(l.Id, l.Name, l.Items.OrderBy(i => i.Position).ThenBy(i => i.MovieId).Select(i => i.Movie)
+                .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToList(), l.IsPublic, l.OrderVersion))
             .ToListAsync(ct);
 
     public async Task<Guid> SaveListAsync(Guid owner, Guid? id, string name, CancellationToken ct, Guid? firstMovie = null)
@@ -44,6 +44,16 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
         return list.Id;
     }
 
+    public async Task ReorderAsync(Guid owner, Guid id, long version, Guid[] ids, CancellationToken ct)
+    {
+        var list = await Owned(owner).Include(l => l.Items).SingleOrDefaultAsync(l => l.Id == id, ct)
+            ?? throw new NotFoundException("Lista não encontrada.");
+        if (list.OrderVersion != version)
+            throw new ConflictException("A lista mudou. Reabra a ordenação antes de tentar novamente.");
+        list.Reorder(ids);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task SetVisibilityAsync(Guid owner, Guid id, bool isPublic, CancellationToken ct)
     {
         var list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
@@ -62,7 +72,7 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
 
     public async Task SetMembershipAsync(Guid owner, Guid listId, Guid movieId, bool include, CancellationToken ct)
     {
-        var list = await Owned(owner).Include(l => l.Movies).SingleOrDefaultAsync(l => l.Id == listId, ct)
+        var list = await Owned(owner).Include(l => l.Items).SingleOrDefaultAsync(l => l.Id == listId, ct)
             ?? throw new NotFoundException("Lista não encontrada.");
         var movie = await db.Movies.FindAsync([movieId], ct) ?? throw new NotFoundException("Filme não encontrado.");
         list.SetMembership(movie, include);

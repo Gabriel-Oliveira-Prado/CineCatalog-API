@@ -10,6 +10,12 @@ namespace CineCatalog_API.Controllers;
 [RequiresScreen("activity")]
 public sealed class AccountActivityController(IAccountActivity activity) : ControllerBase
 {
+    [HttpGet("history")]
+    public async Task<IActionResult> History([FromQuery, Required] string group,
+        [FromQuery, StringLength(80)] string? cursor, CancellationToken ct)
+        => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+            ? Ok(await activity.HistoryAsync(id, group, cursor, ct)) : Unauthorized();
+
     [HttpGet]
     public async Task<IActionResult> List([FromQuery, Range(1,1000000)] int page=1, CancellationToken ct=default, [FromQuery,RegularExpression("^(films|favorites|watchlist|reviews)$")] string? group=null) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)

@@ -5,7 +5,7 @@ namespace CineCatalog_API.Domain.Entities;
 // Uma lista nasce privada e é independente dos favoritos e de "Quero assistir".
 public sealed class MovieList
 {
-    private readonly List<Movie> _movies = [];
+    private readonly List<MovieListItem> _items = [];
     private MovieList() { }
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
@@ -13,7 +13,8 @@ public sealed class MovieList
     public bool IsPublic { get; private set; }
     public void SetVisibility(bool isPublic) => IsPublic = isPublic;
 
-    public IReadOnlyCollection<Movie> Movies => _movies;
+    public IReadOnlyCollection<MovieListItem> Items => _items;
+    public long OrderVersion { get; private set; }
 
     public static MovieList Create(Guid userId, string name)
     {
@@ -32,9 +33,43 @@ public sealed class MovieList
 
     public void SetMembership(Movie movie, bool include)
     {
-        if (!include) _movies.RemoveAll(m => m.Id == movie.Id);
-        else if (_movies.All(m => m.Id != movie.Id)) _movies.Add(movie);
+        var entry = _items.SingleOrDefault(i => i.MovieId == movie.Id);
+        if (include == (entry is not null)) return;
+        if (include)
+        {
+            var position = _items.Count == 0 ? 0 : _items.Max(i => i.Position) + 1;
+            _items.Add(new MovieListItem(Id, movie, position));
+        }
+        else _items.Remove(entry!);
+        OrderVersion++;
     }
+
+    // Ordenar não deve permitir adicionar, duplicar ou remover filmes.
+    public void Reorder(IReadOnlyList<Guid> ids)
+    {
+        var byId = _items.ToDictionary(i => i.MovieId);
+        if (ids.Count != byId.Count || !byId.Keys.ToHashSet().SetEquals(ids))
+            throw new DomainValidationException("Informe cada filme da lista uma única vez.");
+        for (int i = 0; i < ids.Count; i++) byId[ids[i]].MoveTo(i);
+        OrderVersion++;
+    }
+}
+
+public sealed class MovieListItem
+{
+    private MovieListItem() { }
+    internal MovieListItem(Guid listId, Movie movie, int position)
+    {
+        MovieListId = listId;
+        MovieId = movie.Id;
+        Movie = movie;
+        Position = position;
+    }
+    public Guid MovieListId { get; private set; }
+    public Guid MovieId { get; private set; }
+    public Movie Movie { get; private set; } = null!;
+    public int Position { get; private set; }
+    internal void MoveTo(int position) => Position = position;
 }
 
 public sealed class FavoriteHighlight

@@ -1,5 +1,6 @@
 using CineCatalog_API.Application.DTOs.Common;
 using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -32,17 +33,42 @@ public sealed class ActivityConfiguration : IEntityTypeConfiguration<ActivityEnt
 
 public sealed class AccountActivity(CineCatalogDbContext db) : IAccountActivity
 {
-    public async Task<PagedResult<ActivityItem>> ListAsync(Guid userId, int page, CancellationToken ct, string? group=null)
+    private IQueryable<ActivityEntry> Events(Guid userId, string? group)
     {
-        const int size = 20;
         var rows = db.Set<ActivityEntry>().AsNoTracking().Where(e => e.UserId == userId);
-        rows=group switch {
+        return group switch {
             "films"=>rows.Where(e=>e.Kind=="opened"),
             "favorites"=>rows.Where(e=>e.Kind=="favorited" || e.Kind=="unfavorited"),
             "watchlist"=>rows.Where(e=>e.Kind=="saved" || e.Kind=="unsaved"),
             "reviews"=>rows.Where(e=>e.Kind=="reviewed" || e.Kind=="reviewEdited" || e.Kind=="reviewRemoved"),
             _=>rows
         };
+    }
+
+    public Task<HistoryPage> HistoryAsync(Guid userId, string group, string? cursor, CancellationToken ct)
+    {
+        // O titular vem sempre da sessão, nunca do cursor.
+        var items = group switch
+        {
+            "watched" => db.Set<FilmView>().AsNoTracking().Where(v => v.UserId == userId)
+                .Select(v => new HistoryItem { Id = v.MovieId, MovieId = v.MovieId, MovieTitle = v.Movie.Title,
+                    Kind = "watched", ActivityAt = v.At }),
+            "comments" => db.Reviews.AsNoTracking().Where(r => r.UserId == userId)
+                .Select(r => new HistoryItem { Id = r.Id, MovieId = r.MovieId, MovieTitle = r.Movie.Title,
+                    Kind = "reviewed", ActivityAt = EF.Property<DateTime>(r, "ActivityAt"),
+                    Rating = r.Rating.Value, Comment = r.Comment, HasSpoiler = r.HasSpoiler }),
+            "films" or "favorites" or "watchlist" or "reviews" => Events(userId, group)
+                .Select(e => new HistoryItem { Id = e.Id, MovieId = e.MovieId, MovieTitle = e.Movie.Title,
+                    Kind = e.Kind, ActivityAt = e.ActivityAt }),
+            _ => throw new BadRequestException("Histórico inválido.")
+        };
+        return HistoryWindow.ReadAsync(items, group, cursor, ct);
+    }
+
+    public async Task<PagedResult<ActivityItem>> ListAsync(Guid userId, int page, CancellationToken ct, string? group=null)
+    {
+        const int size = 20;
+        var rows = Events(userId, group);
         var count = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(e => e.ActivityAt).ThenByDescending(e => e.Id)
             .Skip((page-1)*size).Take(size)

@@ -26,6 +26,9 @@ public sealed class ReviewConfiguration : IEntityTypeConfiguration<Review>
             .HasForeignKey(review => review.UserId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(review => new { review.UserId, review.MovieId }).IsUnique();
+        // Índice de atividade também cobre comentários editados, sem ordenar o histórico inteiro.
+        builder.Property<DateTime>("ActivityAt").HasComputedColumnSql("COALESCE([UpdatedAt], [CreatedAt])");
+        builder.HasIndex(nameof(Review.UserId), "ActivityAt", nameof(Review.Id));
         builder.HasIndex(r => new { r.UserId, r.CreatedAt, r.Id })
             .IsDescending(false, true, false).HasFilter("[Comment] <> ''");
     }

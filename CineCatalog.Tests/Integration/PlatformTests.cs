@@ -76,5 +76,20 @@ public sealed class PlatformTests
         Assert.Empty(await history.Searches(Guid.NewGuid(),default));
         await history.Clear(account.Id,default);
         Assert.Empty(await history.Searches(account.Id,default));
+
+        // SQL Server e SQLite não comparam GUIDs da mesma forma. O desempate deve ocorrer no banco.
+        var instant = DateTime.UtcNow;
+        var movie = Persistence.DomainPersistenceTests.CreateMovie(Guid.NewGuid(), instant);
+        db.Add(movie);
+        for (var i = 0; i < 21; i++)
+            db.Add(new ActivityEntry { UserId=account.Id, MovieId=movie.Id, ActivityAt=instant, Kind="opened" });
+        await db.SaveChangesAsync();
+        var activity = new AccountActivity(db);
+        var first = await activity.HistoryAsync(account.Id,"films",null,default);
+        var rest = await activity.HistoryAsync(account.Id,"films",first.NextCursor,default);
+        Assert.Equal(20,first.Items.Count);
+        Assert.Single(rest.Items);
+        Assert.Equal(21,first.Items.Concat(rest.Items).Select(e=>e.Id).Distinct().Count());
+        Assert.Null(rest.NextCursor);
     }
 }

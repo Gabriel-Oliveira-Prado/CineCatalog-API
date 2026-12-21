@@ -31,7 +31,7 @@ public sealed class HistoryConfig : IEntityTypeConfiguration<FilmView>, IEntityT
         b.HasKey(x => new { x.UserId, x.MovieId });
         b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
         b.HasOne(x => x.Movie).WithMany().HasForeignKey(x => x.MovieId);
-        b.HasIndex(x => new { x.UserId, x.At });
+        b.HasIndex(x => new { x.UserId, x.At, x.MovieId });
     }
     public void Configure(EntityTypeBuilder<QueryHistory> b)
     {

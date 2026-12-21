@@ -29,6 +29,15 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
         return NoContent();
     }
 
+    public record ListOrder([Required] Guid[] MovieIds, [property: System.Text.Json.Serialization.JsonRequired] long OrderVersion);
+
+    [HttpPut("lists/{id:guid}/order"), RequiresScreen("lists")]
+    public async Task<IActionResult> Reorder(Guid id, ListOrder body, CancellationToken ct)
+    {
+        await community.ReorderAsync(Owner, id, body.OrderVersion, body.MovieIds, ct);
+        return NoContent();
+    }
+
     public record ListVisibility([property: System.Text.Json.Serialization.JsonRequired] bool IsPublic);
 
     [HttpPut("lists/{id:guid}/visibility"), RequiresScreen("lists")]

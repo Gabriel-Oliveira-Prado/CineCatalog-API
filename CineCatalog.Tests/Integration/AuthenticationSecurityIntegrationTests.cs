@@ -352,6 +352,8 @@ public class AuthenticationSecurityIntegrationTests
     [Theory]
     [InlineData("GET", "/api/auth/me")]
     [InlineData("GET", "/api/movies/me/reviews")]
+    [InlineData("GET", "/api/me/activity/history?group=films")]
+    [InlineData("PUT", "/api/me/lists/00000000-0000-0000-0000-000000000001/order")]
     [InlineData("PUT", "/api/auth/me")]
     [InlineData("PUT", "/api/auth/change-password")]
     [InlineData("DELETE", "/api/auth/me")]

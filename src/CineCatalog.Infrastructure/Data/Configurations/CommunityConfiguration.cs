@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CineCatalog_API.Infrastructure.Data.Configurations;
 
-public sealed class CommunityConfiguration : IEntityTypeConfiguration<MovieList>,
+public sealed class CommunityConfiguration : IEntityTypeConfiguration<MovieList>, IEntityTypeConfiguration<MovieListItem>,
     IEntityTypeConfiguration<FavoriteHighlight>, IEntityTypeConfiguration<Follow>,
     IEntityTypeConfiguration<ProfileRecommendation>
 {
@@ -25,8 +25,18 @@ public sealed class CommunityConfiguration : IEntityTypeConfiguration<MovieList>
         b.Property(l => l.Name).HasMaxLength(80);
         b.HasIndex(l => new { l.UserId, l.Name }).IsUnique();
         b.HasOne<User>().WithMany().HasForeignKey(l => l.UserId);
-        b.HasMany(l => l.Movies).WithMany().UsingEntity("MovieListItems");
-        b.Navigation(l => l.Movies).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Property(l => l.OrderVersion).IsConcurrencyToken();
+        b.HasMany(l => l.Items).WithOne().HasForeignKey(i => i.MovieListId);
+        b.Navigation(l => l.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    public void Configure(EntityTypeBuilder<MovieListItem> b)
+    {
+        b.ToTable("MovieListItems");
+        b.HasKey(i => new { i.MovieListId, i.MovieId });
+        b.Property(i => i.MovieId).HasColumnName("MoviesId");
+        b.HasOne(i => i.Movie).WithMany().HasForeignKey(i => i.MovieId);
+        b.HasIndex(i => new { i.MovieListId, i.Position });
     }
 
     public void Configure(EntityTypeBuilder<FavoriteHighlight> b)

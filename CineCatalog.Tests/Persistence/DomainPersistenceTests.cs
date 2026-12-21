@@ -690,7 +690,86 @@ public sealed class DomainPersistenceTests
         (await history.Seen(viewer.Id,movie.Id,default)).Should().BeFalse();
     }
 
-    private static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie", Genre? genre = null)
+    [Fact]
+    public async Task Ordem_manual_e_persistente_inclusive_no_perfil_e_protegida_por_titular_e_versao()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var owner = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("cinema@example.org"), "hash", now);
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        var first = CreateMovie(Guid.NewGuid(), now, "Primeiro", genre);
+        var second = CreateMovie(Guid.NewGuid(), now, "Segundo", genre);
+        var extra = CreateMovie(Guid.NewGuid(), now, "Adicionado", genre);
+        db.AddRange(owner, first, second, extra);
+        await db.SaveChangesAsync();
+        var community = new Community(db);
+        var id = await community.SaveListAsync(owner.Id, null, "Sábado", default, first.Id);
+        await community.SetMembershipAsync(owner.Id, id, second.Id, true, default);
+        await community.SetVisibilityAsync(owner.Id, id, true, default);
+        var version = (await community.ListsAsync(owner.Id, default)).Single().OrderVersion;
+        Guid[] order = [second.Id, first.Id];
+        await Assert.ThrowsAsync<NotFoundException>(() => community.ReorderAsync(Guid.NewGuid(), id, version, order, default));
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.ReorderAsync(owner.Id, id, version, [second.Id, second.Id], default));
+        await Assert.ThrowsAsync<DomainValidationException>(() => community.ReorderAsync(owner.Id, id, version, [first.Id, extra.Id], default));
+        await community.ReorderAsync(owner.Id, id, version, order, default);
+        db.ChangeTracker.Clear();
+        await Assert.ThrowsAsync<ConflictException>(() => community.ReorderAsync(owner.Id, id, version, order, default));
+        await community.SetMembershipAsync(owner.Id, id, extra.Id, true, default);
+        db.ChangeTracker.Clear();
+        var list = (await community.ListsAsync(owner.Id, default)).Single();
+        list.Movies.Select(m => m.Id).Should().Equal(second.Id, first.Id, extra.Id);
+        var published = await new SocialProfiles(db).PublicListAsync(owner.Id, id, 1, default);
+        published.Items.Select(m => m.Id).Should().Equal(second.Id, first.Id, extra.Id);
+        await community.SetMembershipAsync(owner.Id, id, first.Id, false, default);
+        (await community.ListsAsync(owner.Id, default)).Single().Movies.Select(m => m.Id).Should().Equal(second.Id, extra.Id);
+    }
+
+    [Fact]
+    public async Task Cursor_nao_repete_nem_perde_itens_com_mesma_data_e_separa_grupos_e_contas()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new CineCatalogDbContext(new DbContextOptionsBuilder<CineCatalogDbContext>()
+            .UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var now = DateTime.UtcNow;
+        var user = User.Register(Guid.NewGuid(), "Cinema", EmailAddress.Create("cinema@example.org"), "hash", now);
+        var genre = Genre.Create(Guid.NewGuid(), "Drama");
+        db.Add(user);
+        for (int i = 0; i < 40; i++)
+        {
+            var film = CreateMovie(Guid.NewGuid(), now, $"Sessão {i}", genre);
+            film.AddReview(Guid.NewGuid(), user.Id, ReviewScore.From(4), "Bom", now);
+            db.Add(film);
+            db.Add(new FilmView { UserId = user.Id, MovieId = film.Id, At = now });
+            db.Add(new ActivityEntry { UserId = user.Id, MovieId = film.Id, Kind = "opened", ActivityAt = now });
+        }
+        await db.SaveChangesAsync();
+        var activity = new AccountActivity(db);
+        foreach (var group in new[] { "films", "comments", "watched" })
+        {
+            var first = await activity.HistoryAsync(user.Id, group, null, default);
+            first.Items.Should().HaveCount(20);
+            first.NextCursor.Should().NotBeNull();
+            if (group == "films")
+            {
+                db.Add(new ActivityEntry { UserId = user.Id, MovieId = first.Items[0].MovieId, Kind = "opened", ActivityAt = now.AddSeconds(1) });
+                await db.SaveChangesAsync();
+            }
+            var next = await activity.HistoryAsync(user.Id, group, first.NextCursor, default);
+            first.Items.Concat(next.Items).Select(x => x.MovieId).Distinct().Should().HaveCount(40);
+            next.NextCursor.Should().BeNull();
+            (await activity.HistoryAsync(Guid.NewGuid(), group, first.NextCursor, default)).Items.Should().BeEmpty();
+            await Assert.ThrowsAsync<BadRequestException>(() => activity.HistoryAsync(user.Id, "reviews", first.NextCursor, default));
+        }
+        await Assert.ThrowsAsync<BadRequestException>(() => activity.HistoryAsync(user.Id, "watched", "inválido", default));
+    }
+
+    internal static Movie CreateMovie(Guid id, DateTime now, string title = "Concurrent Movie", Genre? genre = null)
     {
         var metadata = MovieMetadata.ForManual(
             title,

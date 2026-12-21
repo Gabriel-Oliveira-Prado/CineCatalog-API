@@ -33,8 +33,8 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         .Where(l => l.UserId == id && l.IsPublic && db.Users.Any(u => u.Id == l.UserId && u.IsActive));
 
     public Task<PagedResult<ProfileMovie>> PublicListAsync(Guid id, Guid listId, int page, CancellationToken ct) =>
-        Page(Published(id).Where(l => l.Id == listId).SelectMany(l => l.Movies)
-            .OrderBy(m => m.Title).ThenBy(m => m.Id)
+        Page(Published(id).Where(l => l.Id == listId).SelectMany(l => l.Items)
+            .OrderBy(i => i.Position).ThenBy(i => i.MovieId).Select(i => i.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)), page, ct);
 
     private static IQueryable<ProfileReview> ReviewCards(IQueryable<Review> rows) =>
@@ -116,7 +116,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .OrderBy(p => p.Position).Select(p => p.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
         var lists = await Published(id).OrderBy(l => l.Name)
-            .Select(l => new ProfileList(l.Id, l.Name, l.Movies.Count)).ToListAsync(ct);
+            .Select(l => new ProfileList(l.Id, l.Name, l.Items.Count)).ToListAsync(ct);
         return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers,
             comments.HasNextPage, person.ShareFavorites, picks, days, lists, tiers);
     }

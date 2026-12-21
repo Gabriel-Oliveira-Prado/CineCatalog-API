@@ -41,6 +41,8 @@ Use `?grade=6&reviewsPage=1` para percorrer os filmes com S. Com filtro ou nas p
 
 ### Listas, destaques e perfis seguidos
 
+A migração `PersonalOrderAndHistory` preserva os itens de cada lista e numera a ordem anterior (título e ID). Filmes novos vão para o fim. Para alterar, leia `orderVersion` em `GET /api/me/lists` e envie `PUT /api/me/lists/{id}/order` com `{"movieIds":["<id2>","<id1>"],"orderVersion":3}`. Informe todos os IDs daquela lista exatamente uma vez. Só o titular pode ordenar. Se a composição ou a ordem mudou em outra sessão, recarregue a lista após o 409. A mesma ordem vale para a lista publicada, sem mudar a visibilidade.
+
 A migração `PublicMovieLists` inicia todas as listas como privadas. Apenas o titular pode enviar `PUT /api/me/lists/{id}/visibility` com `{"isPublic":true}` ou `false`. O perfil inclui apenas resumos das listas publicadas. `GET /api/profiles/{id}/lists/{listId}?page=1` consulta os cartazes em páginas de 12, verificando titular, conta ativa e publicação a cada leitura. Essa opção não modifica a privacidade dos favoritos.
 
 A migração `CommunityListsAndSpoilers` adiciona as relações e marca as avaliações anteriores como sem spoiler. Os endpoints abaixo usam a conta autenticada e as permissões da tela correspondente.
@@ -68,7 +70,9 @@ Para observar os eventos, execute `docker compose -f docker-compose.yml -f compo
 
 Referências: [Apache Kafka: eventos e tópicos](https://kafka.apache.org/quickstart/) e [Transactional Outbox](https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-outbox-cosmos).
 
-O histórico privado está em `GET /api/me/activity?page=1` (20 registros); `POST /api/me/activity/opened/{movieId}` registra a abertura de um filme. Alterações em favoritos, Quero assistir e avaliações entram na mesma transação que a ação; as visitas não dependem de Kafka. A migração recupera datas reais das avaliações e da lista para assistir; não inventa visitas ou datas para favoritos antigos. Os eventos são excluídos com a conta. O índice único de nome normalizado complementa o de e-mail. Se houver nomes conflitantes, a migração é interrompida sem renomear contas automaticamente.
+**Histórico privado por cursor.** A Web chama `GET /api/me/activity/history?group=films`. Grupos: `films`, `watched`, `comments`, `favorites`, `watchlist` e `reviews`. Use `nextCursor` como parâmetro `cursor` da próxima consulta do mesmo grupo. Quando ele estiver ausente ou nulo, terminou. Ao trocar de grupo, comece sem cursor. O titular sempre vem da autenticação. Cada consulta ordena por data e ID decrescentes e lê no máximo 21 linhas para devolver 20, sem `COUNT` ou `OFFSET`. As notas e comentários usam o horário da última edição, ou o da criação. Os índices incluem o titular e as chaves de ordenação.
+
+A rota anterior `GET /api/me/activity?page=1` continua disponível; `POST /api/me/activity/opened/{movieId}` registra a abertura de um filme. Alterações em favoritos, Quero assistir e avaliações entram na mesma transação que a ação; as visitas não dependem de Kafka. A migração recupera datas reais das avaliações e da lista para assistir; não inventa visitas ou datas para favoritos antigos. Os eventos são excluídos com a conta. O índice único de nome normalizado complementa o de e-mail. Se houver nomes conflitantes, a migração é interrompida sem renomear contas automaticamente.
 
 </div>
 
