@@ -104,8 +104,8 @@ public sealed partial class TmdbClient : IExternalMovieCatalog
             }
 
             var credits = details.Credits;
-            var director = credits.Crew.FirstOrDefault(member =>
-                member.Job.Equals("Director", StringComparison.OrdinalIgnoreCase))?.Name ?? "Desconhecido";
+            var director = string.Join(", ", DirectorNames(credits));
+            if (director.Length == 0) director = "Desconhecido";
             var cast = string.Join(", ", credits.Cast.Take(5).Select(member => member.Name));
             if (string.IsNullOrWhiteSpace(cast))
             {
@@ -189,11 +189,19 @@ public sealed partial class TmdbClient : IExternalMovieCatalog
         }));
     }
 
-    public async Task<IReadOnlyList<CastCredit>> GetCastAsync(int id)
+    private static string[] DirectorNames(TmdbCredits credits) => credits.Crew
+        .Where(member => string.Equals(member.Job, "Director", StringComparison.OrdinalIgnoreCase))
+        .Select(member => member.Name?.Trim()).OfType<string>().Where(name => name.Length > 0)
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public async Task<IReadOnlyList<CastCredit>> GetCastAsync(int id) => (await GetFilmCreditsAsync(id)).Cast;
+
+    public async Task<FilmCredits> GetFilmCreditsAsync(int id)
     {
-        var credits=await GetCreditsAsync(id);
-        return credits.Cast.Where(c=>!string.IsNullOrWhiteSpace(c.Name)).Take(20)
+        var credits = await GetCreditsAsync(id);
+        var cast = credits.Cast.Where(c=>!string.IsNullOrWhiteSpace(c.Name)).Take(20)
             .Select(c=>new CastCredit(c.Name,c.Character,BuildImageUrl(c.ProfilePath,"https://image.tmdb.org/t/p/w185"))).ToList();
+        return new(cast, DirectorNames(credits));
     }
 
     private async Task<TmdbCredits> GetCreditsAsync(int id)

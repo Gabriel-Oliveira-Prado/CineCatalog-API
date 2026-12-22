@@ -25,7 +25,7 @@ public sealed class MovieConfiguration : IEntityTypeConfiguration<Movie>
 
         builder.Property(movie => movie.Description).HasMaxLength(1000);
         builder.Property(movie => movie.Synopsis).HasMaxLength(4000);
-        builder.Property(movie => movie.Director).HasMaxLength(150);
+        builder.Property(movie => movie.Director).HasMaxLength(2000);
         builder.Property(movie => movie.Cast).HasMaxLength(2000);
         builder.Property(movie => movie.Rating).HasMaxLength(20);
         builder.Property(movie => movie.ImageUrl).HasMaxLength(1000);

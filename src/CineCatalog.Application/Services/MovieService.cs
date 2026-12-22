@@ -114,7 +114,8 @@ public sealed class MovieService : IMovieService
     {
         var user = await _userRepository.GetByIdAsync(userId)
             ?? throw new NotFoundException("Usuário não encontrado.");
-        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+        var movie = await _movieRepository.ForReviewAsync(movieId, userId, null)
+            ?? throw new NotFoundException("Filme não encontrado.");
 
         try
         {
@@ -124,6 +125,9 @@ public sealed class MovieService : IMovieService
                 ReviewScore.From(request.Rating),
                 request.Comment,
                 _clock.UtcNow, request.HasSpoiler);
+            if (request.MentionId is Guid target && (await _userRepository.GetByIdAsync(target))?.IsActive != true)
+                throw new NotFoundException("Perfil não encontrado.");
+            review.SetMention(request.MentionId);
 
             await _unitOfWork.SaveChangesAsync();
             return EntityMapper.ToResponse(review, user);
@@ -140,7 +144,8 @@ public sealed class MovieService : IMovieService
         Guid userId,
         ReviewUpdateRequest request)
     {
-        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+        var movie = await _movieRepository.ForReviewAsync(movieId, userId, reviewId)
+            ?? throw new NotFoundException("Filme não encontrado.");
 
         try
         {
@@ -150,6 +155,9 @@ public sealed class MovieService : IMovieService
                 ReviewScore.From(request.Rating),
                 request.Comment,
                 _clock.UtcNow, request.HasSpoiler);
+            if (request.MentionId is Guid target && (await _userRepository.GetByIdAsync(target))?.IsActive != true)
+                throw new NotFoundException("Perfil não encontrado.");
+            review.SetMention(request.MentionId);
 
             await _unitOfWork.SaveChangesAsync();
             return EntityMapper.ToResponse(review);
@@ -166,7 +174,8 @@ public sealed class MovieService : IMovieService
 
     public async Task DeleteReviewAsync(Guid movieId, Guid reviewId, Guid userId)
     {
-        var movie = await GetRequiredMovieWithDetailsAsync(movieId);
+        var movie = await _movieRepository.ForReviewAsync(movieId, userId, reviewId)
+            ?? throw new NotFoundException("Filme não encontrado.");
 
         try
         {
@@ -181,16 +190,6 @@ public sealed class MovieService : IMovieService
         {
             throw new ForbiddenException("Você só pode excluir suas próprias avaliações.");
         }
-    }
-
-    public async Task<IEnumerable<ReviewResponse>> GetReviewsAsync(Guid movieId)
-    {
-        if (await _movieRepository.GetByIdAsync(movieId) is null)
-        {
-            throw new NotFoundException("Filme não encontrado.");
-        }
-
-        return (await _reviewRepository.GetByMovieIdAsync(movieId)).Select(review => EntityMapper.ToResponse(review));
     }
 
     public Task<PagedResult<ReviewActivity>> GetReviewActivityAsync(Guid userId, int page)

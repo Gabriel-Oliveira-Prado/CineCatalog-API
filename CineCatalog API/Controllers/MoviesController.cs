@@ -223,18 +223,13 @@ namespace CineCatalog_API.Controllers
             return CreatedAtAction(nameof(GetReviews), new { id = response.MovieId }, response);
         }
 
-        /// <summary>
-        /// Recupera a lista de avaliações de um filme específico.
-        /// </summary>
-        [HttpGet("{id:guid}/reviews")]
-        [AllowAnonymous]
-        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<ReviewResponse>))]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetReviews([FromRoute] Guid id)
-        {
-            var reviews = await _movieService.GetReviewsAsync(id);
-            return Ok(reviews);
-        }
+        // O endereço anterior também usa o contrato paginado, sem expor a coleção completa.
+        [HttpGet("{id:guid}/reviews"), AllowAnonymous]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public Task<ReviewPage> GetReviews(Guid id, [FromServices] IFilmPage page,
+            CancellationToken ct, [FromQuery] string? cursor = null) =>
+            page.ReviewsAsync(id, Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+                ? userId : null, cursor, ct);
 
         /// <summary>
         /// Atualiza uma avaliação existente. Apenas o autor pode editar. (Requer Autenticação)

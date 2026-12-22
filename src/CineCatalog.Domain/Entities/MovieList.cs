@@ -23,6 +23,15 @@ public sealed class MovieList
         return list;
     }
 
+    public MovieList CopyFor(Guid owner, string name)
+    {
+        if (!IsPublic || UserId == owner) throw new DomainValidationException("Escolha uma playlist pública de outra pessoa.");
+        var copy = Create(owner, name);
+        foreach (var entry in Items.OrderBy(i => i.Position))
+            copy._items.Add(new MovieListItem(copy.Id, entry.MovieId, copy._items.Count));
+        return copy;
+    }
+
     public void Rename(string name)
     {
         var value = name?.Trim();
@@ -58,12 +67,15 @@ public sealed class MovieList
 public sealed class MovieListItem
 {
     private MovieListItem() { }
-    internal MovieListItem(Guid listId, Movie movie, int position)
+    internal MovieListItem(Guid listId, Guid movieId, int position)
     {
         MovieListId = listId;
-        MovieId = movie.Id;
-        Movie = movie;
+        MovieId = movieId;
         Position = position;
+    }
+    internal MovieListItem(Guid listId, Movie movie, int position) : this(listId, movie.Id, position)
+    {
+        Movie = movie;
     }
     public Guid MovieListId { get; private set; }
     public Guid MovieId { get; private set; }

@@ -156,8 +156,8 @@ namespace CineCatalog_API.Migrations
 
                     b.Property<string>("Director")
                         .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("nvarchar(150)");
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
@@ -178,6 +178,9 @@ namespace CineCatalog_API.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<long>("RatingTotal")
+                        .HasColumnType("bigint");
 
                     b.Property<int>("ReleaseYear")
                         .HasColumnType("int");
@@ -321,6 +324,9 @@ namespace CineCatalog_API.Migrations
                     b.Property<bool>("HasSpoiler")
                         .HasColumnType("bit");
 
+                    b.Property<Guid?>("MentionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("MovieId")
                         .HasColumnType("uniqueidentifier");
 
@@ -335,10 +341,13 @@ namespace CineCatalog_API.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MovieId");
+                    b.HasIndex("MentionId");
 
                     b.HasIndex("UserId", "MovieId")
                         .IsUnique();
+
+                    b.HasIndex("MovieId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
 
                     b.HasIndex("UserId", "ActivityAt", "Id");
 
@@ -347,6 +356,44 @@ namespace CineCatalog_API.Migrations
                         .HasFilter("[Comment] <> ''");
 
                     b.ToTable("Reviews");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Domain.Entities.ReviewReply", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("HasSpoiler")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("MentionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("MentionId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.HasIndex("ReviewId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("ReviewReplies", (string)null);
                 });
 
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.User", b =>
@@ -965,6 +1012,11 @@ namespace CineCatalog_API.Migrations
 
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.Review", b =>
                 {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", "Mention")
+                        .WithMany()
+                        .HasForeignKey("MentionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CineCatalog_API.Domain.Entities.Movie", "Movie")
                         .WithMany("Reviews")
                         .HasForeignKey("MovieId")
@@ -977,9 +1029,37 @@ namespace CineCatalog_API.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.Navigation("Mention");
+
                     b.Navigation("Movie");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CineCatalog_API.Domain.Entities.ReviewReply", b =>
+                {
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.User", "Mention")
+                        .WithMany()
+                        .HasForeignKey("MentionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CineCatalog_API.Domain.Entities.Review", "Review")
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("Mention");
+
+                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("CineCatalog_API.Domain.Entities.WatchlistEntry", b =>

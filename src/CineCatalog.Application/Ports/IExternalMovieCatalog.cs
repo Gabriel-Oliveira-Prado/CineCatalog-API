@@ -43,6 +43,8 @@ public sealed record ExternalStreamingAvailability(
 
 public record CastCredit(string Name,string? Character,string? PhotoUrl);
 
+public record FilmCredits(IReadOnlyList<CastCredit> Cast, IReadOnlyList<string> Directors);
+
 public interface IExternalMovieCatalog
 {
     Task<IReadOnlyList<ExternalMovieReference>> SuggestAsync(string query, CancellationToken ct);
@@ -51,6 +53,7 @@ public interface IExternalMovieCatalog
     Task<IReadOnlyList<Platform>> GetPlatformsAsync(CancellationToken ct);
     Task<IReadOnlyList<ExternalMovieReference>> DiscoverAsync(int platform, CancellationToken ct);
     Task<IReadOnlyList<CastCredit>> GetCastAsync(int id) => Task.FromResult<IReadOnlyList<CastCredit>>([]);
+    async Task<FilmCredits> GetFilmCreditsAsync(int id) => new(await GetCastAsync(id), []);
     Task<IReadOnlyList<ExternalMovieReference>> SearchAsync(string query);
     Task<IReadOnlyList<ExternalMovieReference>> GetTrendingAsync();
     Task<ExternalMovieDetails?> GetDetailsAsync(int externalMovieId);

@@ -292,7 +292,7 @@ public sealed class AuthServiceTests
             .Setup(repository => repository.GetByUserIdAsync(userId))
             .ReturnsAsync((IReadOnlyList<Review>)new[] { reviewToRemove });
         _movieRepository
-            .Setup(repository => repository.GetByIdWithDetailsAsync(movie.Id))
+            .Setup(repository => repository.ForReviewAsync(movie.Id, userId, reviewToRemove.Id))
             .ReturnsAsync(movie);
         _userRepository
             .Setup(repository => repository.Remove(user))
@@ -313,7 +313,7 @@ public sealed class AuthServiceTests
         movie.AverageRating.Should().Be(2);
         movie.UpdatedAt.Should().Be(Now);
         _reviewRepository.Verify(repository => repository.GetByUserIdAsync(userId), Times.Once);
-        _movieRepository.Verify(repository => repository.GetByIdWithDetailsAsync(movie.Id), Times.Once);
+        _movieRepository.Verify(repository => repository.ForReviewAsync(movie.Id, userId, reviewToRemove.Id), Times.Once);
         _userRepository.Verify(repository => repository.Remove(user), Times.Once);
         _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }

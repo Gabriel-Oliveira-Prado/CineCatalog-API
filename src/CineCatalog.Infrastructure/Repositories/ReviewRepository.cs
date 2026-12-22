@@ -43,13 +43,4 @@ public sealed class ReviewRepository : IReviewRepository
         return new PagedResult<ReviewActivity>(items, count, page, size);
     }
 
-    public async Task<IReadOnlyList<Review>> GetByMovieIdAsync(Guid movieId)
-    {
-        return await _context.Reviews
-            .AsNoTracking()
-            .Include(review => review.User)
-            .Where(review => review.MovieId == movieId)
-            .OrderByDescending(review => review.CreatedAt)
-            .ToListAsync();
-    }
 }

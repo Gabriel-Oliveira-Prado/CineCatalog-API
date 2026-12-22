@@ -176,7 +176,7 @@ public sealed class AuthService : IAuthService
 
         foreach (var review in reviews)
         {
-            var movie = await _movieRepository.GetByIdWithDetailsAsync(review.MovieId)
+            var movie = await _movieRepository.ForReviewAsync(review.MovieId, userId, review.Id)
                 ?? throw new NotFoundException("Filme não encontrado.");
 
             movie.RemoveReview(review.Id, userId, now);

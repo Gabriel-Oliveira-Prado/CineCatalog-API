@@ -23,7 +23,7 @@ namespace CineCatalog_API.Application.Validators
 
             RuleFor(x => x.Director)
                 .NotEmpty().WithMessage("O diretor é obrigatório.")
-                .MaximumLength(150).WithMessage("O nome do diretor não pode exceder 150 caracteres.");
+                .MaximumLength(2000).WithMessage("A direção não pode exceder 2.000 caracteres.");
 
             RuleFor(x => x.Cast)
                 .NotEmpty().WithMessage("O elenco é obrigatório.")
@@ -91,7 +91,7 @@ namespace CineCatalog_API.Application.Validators
 
             RuleFor(x => x.Director)
                 .NotEmpty().WithMessage("O diretor é obrigatório.")
-                .MaximumLength(150).WithMessage("O nome do diretor não pode exceder 150 caracteres.");
+                .MaximumLength(2000).WithMessage("A direção não pode exceder 2.000 caracteres.");
 
             RuleFor(x => x.Cast)
                 .NotEmpty().WithMessage("O elenco é obrigatório.")

@@ -33,10 +33,14 @@ public sealed class MovieRepository : IMovieRepository
     {
         return await _context.Movies
             .Include(movie => movie.Genres)
-            .Include(movie => movie.Reviews)
-                .ThenInclude(review => review.User)
             .FirstOrDefaultAsync(movie => movie.Id == id);
     }
+
+    public Task<Movie?> ForReviewAsync(Guid id, Guid actor, Guid? reviewId) =>
+        _context.Movies.Include(m => m.Reviews.Where(r =>
+            reviewId.HasValue ? r.Id == reviewId : r.UserId == actor))
+            .ThenInclude(r => r.User)
+            .SingleOrDefaultAsync(m => m.Id == id);
 
     public async Task<(IReadOnlyList<Movie> Movies, int TotalCount)> GetFilteredAndPaginatedAsync(
         string? search,

@@ -21,6 +21,16 @@ public sealed class Review
     public DateTime? UpdatedAt { get; private set; }
 
     public User User { get; private set; } = null!;
+    public Guid? MentionId { get; private set; }
+    public User? Mention { get; private set; }
+
+    public void SetMention(Guid? user)
+    {
+        if (user == UserId) throw new DomainValidationException("Marque outra pessoa.");
+        if (user.HasValue && Comment.Length == 0)
+            throw new DomainValidationException("Escreva um comentário para marcar alguém.");
+        MentionId = user;
+    }
     public Movie Movie { get; private set; } = null!;
 
     internal static Review Create(
@@ -69,6 +79,7 @@ public sealed class Review
     public void RemoveComment(DateTime now)
     {
         Comment = string.Empty;
+        MentionId = null;
         HasSpoiler = false;
         UpdatedAt = now;
     }

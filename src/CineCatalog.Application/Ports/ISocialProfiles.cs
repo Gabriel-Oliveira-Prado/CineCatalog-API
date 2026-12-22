@@ -8,7 +8,7 @@ public record ProfileMovie(Guid Id, string Title, string ImageUrl, int ReleaseYe
 public record ProfileReview(Guid MovieId, string MovieTitle, string ImageUrl, int ReleaseYear, int Rating, string Comment, DateTime ActivityAt, bool HasSpoiler,
     double AverageRating, int ReviewsCount);
 public record ProfileTier(int Rating, int TotalCount, IReadOnlyList<ProfileReview> Items);
-public record RecentComment(Guid MovieId, string Title, string ImageUrl, string Comment, int Rating, DateTime Date, bool Edited, bool HasSpoiler);
+public record RecentComment(Guid MovieId, string Title, string ImageUrl, string Comment, int Rating, DateTime Date, bool Edited, bool HasSpoiler, Guid ReviewId);
 public record ProfileStats(int Rated, double Average, long Minutes, int KnownDurations, string[] Genres,
     int DistinctMovies, bool IncludesFavorites);
 public record ProfileDay(DateTime Date, int Count);
@@ -17,7 +17,7 @@ public record ProfileList(Guid Id, string Name, int Count);
 public record SocialProfile(ProfileIdentity Person, PagedResult<ProfileMovie>? Favorites, PagedResult<ProfileReview> Reviews,
     ProfileStats Stats, IReadOnlyList<RecentComment> RecentComments, IReadOnlyList<ProfileMovie> Highlights, int Followers,
     bool HasMoreComments, bool ShareFavorites, IReadOnlyList<ProfileMovie> Recommendations, IReadOnlyList<ProfileDay> Activity,
-    IReadOnlyList<ProfileList> Lists, IReadOnlyList<ProfileTier> Tiers);
+    IReadOnlyList<ProfileList> Lists, IReadOnlyList<ProfileTier> Tiers, int FollowingCount);
 
 public interface ISocialProfiles
 {

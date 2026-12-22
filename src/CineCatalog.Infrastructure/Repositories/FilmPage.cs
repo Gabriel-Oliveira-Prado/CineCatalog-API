@@ -1,4 +1,5 @@
 using CineCatalog_API.Application.DTOs;
+using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Application.Exceptions;
 using CineCatalog_API.Application.Mappings;
 using CineCatalog_API.Application.Ports;
@@ -17,17 +18,41 @@ public sealed class FilmPage(CineCatalogDbContext db) : IFilmPage
         return EntityMapper.ToDetailResponse(movie);
     }
 
-    public async Task<List<ReviewResponse>> ReviewsAsync(Guid id, Guid? viewer, int page, CancellationToken ct)
+    public async Task<ReviewPage> ReviewsAsync(Guid id, Guid? viewer, string? cursor, CancellationToken ct)
     {
-        if (page is < 1 or > 1000000) throw new BadRequestException("Página inválida.");
         const int size = 4;
-        var rows = await db.Reviews.AsNoTracking().Where(r => r.MovieId == id)
-            .OrderByDescending(r => r.UserId == viewer).ThenByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Skip((page - 1) * size).Take(size)
-            .Select(r => new { r.Id, r.MovieId, r.UserId, r.User.Name, r.User.AvatarUrl, r.Rating, r.Comment,
-                r.HasSpoiler, r.CreatedAt, r.UpdatedAt }).ToListAsync(ct);
-        return rows.Select(r => new ReviewResponse { Id = r.Id, MovieId = r.MovieId, UserId = r.UserId,
-            UserName = r.Name, UserAvatarUrl = r.AvatarUrl, Rating = r.Rating.Value, Comment = r.Comment,
-            HasSpoiler = r.HasSpoiler, CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt }).ToList();
+        var after = TimelineCursor.Read(id, cursor);
+        if (after is null && !await db.Movies.AnyAsync(m => m.Id == id, ct))
+            throw new NotFoundException("Filme não encontrado.");
+
+        var reviews = db.Reviews.AsNoTracking().Where(r => r.MovieId == id && r.User.IsActive);
+        ReviewResponse? mine = null;
+        if (viewer is Guid user)
+        {
+            if (after is null) mine = await Cards(reviews.Where(r => r.UserId == user)).SingleOrDefaultAsync(ct);
+            reviews = reviews.Where(r => r.UserId != user);
+        }
+        if (after is { } key)
+            reviews = reviews.Where(r => r.CreatedAt < key.Date || (r.CreatedAt == key.Date && r.Id.CompareTo(key.Id) < 0));
+
+        var rows = await Cards(reviews.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+            .Take(size + 1)).ToListAsync(ct);
+        var next = rows.Count > size ? TimelineCursor.Encode(id, rows[size-1].CreatedAt, rows[size-1].Id) : null;
+        return new(rows.Take(size).ToList(), next, mine);
     }
+
+    public async Task<ReviewResponse> ConversationAsync(Guid id, Guid review, CancellationToken ct) =>
+        await Cards(db.Reviews.AsNoTracking().Where(r => r.Id == review && r.MovieId == id &&
+            r.Comment != "" && r.User.IsActive)).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Conversa indisponível.");
+
+    private IQueryable<ReviewResponse> Cards(IQueryable<Review> reviews) =>
+        reviews.Select(r => new ReviewResponse {
+            Id = r.Id, MovieId = r.MovieId, UserId = r.UserId, UserName = r.User.Name, UserAvatarUrl = r.User.AvatarUrl,
+            Rating = r.Rating.Value, Comment = r.Comment, HasSpoiler = r.HasSpoiler,
+            CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt,
+            Mention = r.Mention != null && r.Mention.IsActive
+                ? new FollowedPerson(r.Mention.Id, r.Mention.Name, r.Mention.AvatarUrl) : null,
+            ReplyCount = r.Comment == "" ? 0 : db.Set<ReviewReply>().Count(x => x.ReviewId == r.Id && x.Author.IsActive)
+        });
 }

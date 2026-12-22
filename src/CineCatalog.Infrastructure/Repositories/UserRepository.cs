@@ -40,6 +40,9 @@ public sealed class UserRepository : IUserRepository
         // As relações de entrada saem na mesma transação que a conta.
         _context.RemoveRange(_context.Set<Follow>().Where(f => f.AuthorId == user.Id));
         _context.RemoveRange(_context.Set<ReviewReport>().Where(r => r.ReporterId == user.Id));
+        _context.RemoveRange(_context.Set<ReviewReply>().Where(r => r.AuthorId == user.Id));
+        foreach (var reply in _context.Set<ReviewReply>().Where(r => r.MentionId == user.Id)) reply.ClearMention();
+        foreach (var review in _context.Reviews.Where(r => r.MentionId == user.Id)) review.SetMention(null);
         _context.Users.Remove(user);
     }
 }

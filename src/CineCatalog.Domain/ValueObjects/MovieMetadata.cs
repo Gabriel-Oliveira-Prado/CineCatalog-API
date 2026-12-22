@@ -108,7 +108,7 @@ public sealed record MovieMetadata
     {
         var normalizedTitle = Required(title, 200, "O título do filme é obrigatório.");
         var normalizedSynopsis = Required(synopsis, 4000, "A sinopse é obrigatória.");
-        var normalizedDirector = Required(director, 150, "O diretor é obrigatório.");
+        var normalizedDirector = Required(director, 2000, "O diretor é obrigatório.");
         var normalizedCast = Required(cast, 2000, "O elenco é obrigatório.");
         var normalizedRating = Required(rating, 20, "A classificação indicativa é obrigatória.");
         var normalizedDescription = Optional(description, 1000);

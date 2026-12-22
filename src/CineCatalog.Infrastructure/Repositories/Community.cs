@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CineCatalog_API.Infrastructure.Repositories;
 
-public sealed class Community(CineCatalogDbContext db) : ICommunity
+public sealed partial class Community(CineCatalogDbContext db) : ICommunity
 {
     private IQueryable<MovieList> Owned(Guid owner) => db.Set<MovieList>().Where(l => l.UserId == owner);
 
@@ -42,6 +42,19 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
             throw new ConflictException("Você já tem uma playlist com esse nome.");
         await db.SaveChangesAsync(ct);
         return list.Id;
+    }
+
+    public async Task<Guid> CopyAsync(Guid owner, Guid list, string name, CancellationToken ct)
+    {
+        var source = await db.Set<MovieList>().AsNoTracking().Include(l => l.Items)
+            .SingleOrDefaultAsync(l => l.Id == list && l.IsPublic && db.Users.Any(u => u.Id == l.UserId && u.IsActive), ct)
+            ?? throw new NotFoundException("Playlist pública não encontrada.");
+        var copy = source.CopyFor(owner, name);
+        if (await Owned(owner).AnyAsync(l => l.Name.ToLower() == copy.Name.ToLower(), ct))
+            throw new ConflictException("Você já tem uma playlist com esse nome.");
+        db.Add(copy);
+        await db.SaveChangesAsync(ct);
+        return copy.Id;
     }
 
     public async Task ReorderAsync(Guid owner, Guid id, long version, Guid[] ids, CancellationToken ct)
@@ -109,9 +122,6 @@ public sealed class Community(CineCatalogDbContext db) : ICommunity
     private IQueryable<Follow> Followed(Guid owner) => db.Set<Follow>().AsNoTracking()
         .Where(f => f.FollowerId == owner && f.Author.IsActive);
 
-    public Task<List<FollowedPerson>> FollowingAsync(Guid owner, CancellationToken ct) =>
-        Followed(owner).OrderBy(f => f.Author.Name)
-            .Select(f => new FollowedPerson(f.AuthorId, f.Author.Name, f.Author.AvatarUrl)).ToListAsync(ct);
 
     public async Task<PagedResult<FeedItem>> FeedAsync(Guid owner, int page, CancellationToken ct)
     {

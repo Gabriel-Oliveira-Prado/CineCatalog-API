@@ -75,8 +75,24 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("lists/{id:guid}/copy"), RequiresScreen("lists")]
+    public async Task<IActionResult> Copy(Guid id, ListName body, CancellationToken ct) =>
+        Ok(new { id = await community.CopyAsync(Owner, id, body.Name, ct) });
+
+    [HttpGet("following/{author:guid}"), RequiresScreen("following")]
+    public Task<Relation> Relation(Guid author, CancellationToken ct) => community.RelationAsync(Owner, author, ct);
+
     [HttpGet("following"), RequiresScreen("following")]
-    public Task<List<FollowedPerson>> Following(CancellationToken ct) => community.FollowingAsync(Owner, ct);
+    public Task<PeoplePage> People(CancellationToken ct, string group = "following",
+        [StringLength(80)] string? search = null, Guid? after = null) =>
+        community.PeopleAsync(Owner, group, search, after, ct);
+
+    [HttpDelete("followers/{follower:guid}"), RequiresScreen("following")]
+    public async Task<IActionResult> RemoveFollower(Guid follower, CancellationToken ct)
+    {
+        await community.RemoveFollowerAsync(Owner, follower, ct);
+        return NoContent();
+    }
 
     [HttpPut("following/{author:guid}"), RequiresScreen("following")]
     public async Task<IActionResult> Follow(Guid author, CancellationToken ct)

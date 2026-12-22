@@ -24,7 +24,7 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
         var comments = await ordered.ThenBy(r => r.Id)
             .Skip((page - 1) * size).Take(size + 1)
             .Select(r => new RecentComment(r.MovieId, r.Movie.Title, r.Movie.ImageUrl, r.Comment, r.Rating.Value,
-                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler)).ToListAsync(ct);
+                r.UpdatedAt ?? r.CreatedAt, r.UpdatedAt != null, r.HasSpoiler, r.Id)).ToListAsync(ct);
         return new CommentPage(comments.Take(size).ToList(), comments.Count > size);
     }
 
@@ -63,7 +63,8 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
     public async Task<SocialProfile?> ReadAsync(Guid id, int favoritesPage, int reviewsPage, CancellationToken ct, int? stars = null, bool own = false)
     {
         var person = await db.Users.AsNoTracking().Where(u => u.IsActive && u.Id == id)
-            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio, db.Set<ProfileCover>().Where(p=>p.UserId==u.Id).Select(p=>(Guid?)p.Version).FirstOrDefault()), u.ShareFavorites })
+            .Select(u => new { Identity = new ProfileIdentity(u.Id, u.Name, u.AvatarUrl, u.Bio, db.Set<ProfileCover>().Where(p=>p.UserId==u.Id).Select(p=>(Guid?)p.Version).FirstOrDefault()), u.ShareFavorites,
+                Following = db.Set<Follow>().Count(f => f.FollowerId == u.Id && f.Author.IsActive) })
             .SingleOrDefaultAsync(ct);
         if (person is null) return null;
         var visible = person.ShareFavorites || own;
@@ -73,17 +74,27 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             .Select(f => new ProfileMovie(f.MovieId, f.Movie.Title, f.Movie.ImageUrl, f.Movie.ReleaseYear, f.Movie.AverageRating)), favoritesPage, ct) : null;
         var rows = db.Reviews.AsNoTracking().Where(r => r.UserId == id && r.User.IsActive);
         // Totais independentes da página e do filtro de notas.
-        var ratings = await rows.Select(r => new { r.Rating, Genres = r.Movie.Genres.Select(g => g.Name).ToList() })
-            .ToListAsync(ct);
-        var topGenres = ratings.Where(r => r.Rating.Value >= 4).SelectMany(r => r.Genres)
-            .GroupBy(name => name).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-            .Take(3).Select(g => g.Key).ToArray();
+        // O banco devolve no máximo seis totais e três gêneros, mesmo com milhares de avaliações.
+        var groups = await rows.GroupBy(r => r.Rating)
+            .Select(g => new { Score = g.Key, Total = g.Count() }).ToListAsync(ct);
+        var ratings = groups.ToDictionary(g => g.Score.Value, g => g.Total);
+        var rated = ratings.Values.Sum();
+        var points = ratings.Sum(pair => (long)pair.Key * pair.Value);
+        var b = Domain.ValueObjects.ReviewScore.From(4);
+        var a = Domain.ValueObjects.ReviewScore.From(5);
+        var s = Domain.ValueObjects.ReviewScore.From(6);
+        string[] topGenres = ratings.Keys.Any(score => score >= 4)
+            ? await rows.Where(r => r.Rating == b || r.Rating == a || r.Rating == s)
+                .SelectMany(r => r.Movie.Genres).GroupBy(g => g.Name)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+                .Take(3).Select(g => g.Key).ToArrayAsync(ct)
+            : [];
         var ids = rows.Select(r => r.MovieId);
         if (visible) ids = ids.Union(db.Favorites.Where(f => f.UserId == id && (own || f.User.ShareFavorites)).Select(f => f.MovieId));
         var times = await db.Movies.Where(m => ids.Contains(m.Id)).GroupBy(m => 1)
             .Select(g => new { Minutes = g.Sum(m => (long)m.DurationMinutes), Known = g.Count(m => m.DurationMinutes > 0), Films = g.Count() })
             .SingleOrDefaultAsync(ct);
-        var stats = new ProfileStats(ratings.Count, ratings.Count == 0 ? 0 : ratings.Average(r => r.Rating.Value),
+        var stats = new ProfileStats(rated, rated == 0 ? 0 : (double)points / rated,
             times?.Minutes ?? 0, times?.Known ?? 0, topGenres, times?.Films ?? 0, visible);
         // A página pública nunca consulta o histórico privado, nem mesmo para a contagem.
         var since = DateTime.UtcNow.AddHours(-3).Date.AddDays(-364).AddHours(3);
@@ -105,20 +116,20 @@ public sealed class SocialProfiles(CineCatalogDbContext db) : ISocialProfiles
             tiers = reviews.TotalCount <= Size
                 ? reviews.Items.GroupBy(r => r.Rating).OrderByDescending(g => g.Key)
                     .Select(g => new ProfileTier(g.Key, g.Count(), g.Take(PreviewSize).ToArray())).ToArray()
-                : await ReadTiersAsync(rows, ratings.GroupBy(r => r.Rating.Value).ToDictionary(g => g.Key, g => g.Count()), ct);
+                : await ReadTiersAsync(rows, ratings, ct);
         }
         var highlights = await db.Set<FavoriteHighlight>().AsNoTracking()
             .Where(h => h.UserId == id && (own || h.Favorite.User.ShareFavorites))
             .OrderBy(h => h.Position).Select(h => h.Favorite.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
-        var followers = await db.Set<Follow>().CountAsync(f => f.AuthorId == id, ct);
+        var followers = await db.Set<Follow>().CountAsync(f => f.AuthorId == id && db.Users.Any(u => u.IsActive && u.Id == f.FollowerId), ct);
         var picks = await db.Set<ProfileRecommendation>().Where(p => p.UserId == id)
             .OrderBy(p => p.Position).Select(p => p.Movie)
             .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToListAsync(ct);
         var lists = await Published(id).OrderBy(l => l.Name)
             .Select(l => new ProfileList(l.Id, l.Name, l.Items.Count)).ToListAsync(ct);
         return new SocialProfile(person.Identity, favorites, reviews, stats, comments.Items, highlights, followers,
-            comments.HasNextPage, person.ShareFavorites, picks, days, lists, tiers);
+            comments.HasNextPage, person.ShareFavorites, picks, days, lists, tiers, person.Following);
     }
 
     public async Task RecommendAsync(Guid owner, Guid[] movies, CancellationToken ct)

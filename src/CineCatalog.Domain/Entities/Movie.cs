@@ -35,6 +35,7 @@ public sealed class Movie
     public string Rating { get; private set; } = string.Empty;
     public double AverageRating { get; private set; }
     public int ReviewsCount { get; private set; }
+    public long RatingTotal { get; private set; }
     public double Popularity { get; private set; }
 
     public void UpdatePopularity(double value)
@@ -154,7 +155,7 @@ public sealed class Movie
 
         var review = Review.Create(reviewId, Id, userId, score, comment, now, hasSpoiler);
         _reviews.Add(review);
-        RecalculateRating();
+        AdjustRating(1, score.Value);
         UpdatedAt = now;
         return review;
     }
@@ -164,8 +165,9 @@ public sealed class Movie
         EnsureUtc(now);
         EnsureReviewScore(score);
         var review = FindReview(reviewId);
+        var previous = review.Rating.Value;
         review.Edit(actorId, score, comment, now, hasSpoiler);
-        RecalculateRating();
+        AdjustRating(0, score.Value - previous);
         UpdatedAt = now;
         return review;
     }
@@ -176,7 +178,7 @@ public sealed class Movie
         var review = FindReview(reviewId);
         review.EnsureOwnedBy(actorId);
         _reviews.Remove(review);
-        RecalculateRating();
+        AdjustRating(-1, -review.Rating.Value);
         UpdatedAt = now;
     }
 
@@ -243,12 +245,12 @@ public sealed class Movie
             ?? throw new ReviewNotFoundDomainException();
     }
 
-    private void RecalculateRating()
+    // Mantém a soma exata: o agregado pode carregar só a avaliação em edição.
+    private void AdjustRating(int countDelta, int scoreDelta)
     {
-        ReviewsCount = _reviews.Count;
-        AverageRating = ReviewsCount == 0
-            ? 0
-            : Math.Round(_reviews.Average(review => review.Rating.Value), 2);
+        ReviewsCount += countDelta;
+        RatingTotal += scoreDelta;
+        AverageRating = ReviewsCount == 0 ? 0 : Math.Round((double)RatingTotal / ReviewsCount, 2);
     }
 
     private bool ShouldReplacePoster(string? posterUrl)

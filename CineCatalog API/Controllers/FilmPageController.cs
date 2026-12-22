@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CineCatalog_API.Controllers;
 
-// Mantém a rota antiga para consumidores que ainda esperam a lista completa.
+// Só a ficha pública pode ser compartilhada pelo cache.
 [ApiController, AllowAnonymous, Route("api/films/{id:guid}")]
 public sealed class FilmPageController(IFilmPage page, ICatalogCache cache) : ControllerBase
 {
@@ -14,8 +14,12 @@ public sealed class FilmPageController(IFilmPage page, ICatalogCache cache) : Co
     public Task<MovieDetailResponse> Details(Guid id, CancellationToken ct) =>
         cache.ReadAsync(("film", id), TimeSpan.FromMinutes(2), () => page.DetailsAsync(id, ct), ct);
 
+    [HttpGet("reviews/{review:guid}"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<ReviewResponse> Conversation(Guid id, Guid review, CancellationToken ct) =>
+        page.ConversationAsync(id, review, ct);
+
     [HttpGet("reviews"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public Task<List<ReviewResponse>> Reviews(Guid id, CancellationToken ct, int number = 1) =>
+    public Task<ReviewPage> Reviews(Guid id, CancellationToken ct, [FromQuery] string? cursor = null) =>
         page.ReviewsAsync(id, Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-            ? userId : null, number, ct);
+            ? userId : null, cursor, ct);
 }

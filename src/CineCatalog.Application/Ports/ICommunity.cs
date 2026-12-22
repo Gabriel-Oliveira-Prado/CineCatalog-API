@@ -18,6 +18,9 @@ public interface ICommunity
     Task SetMembershipAsync(Guid owner, Guid listId, Guid movieId, bool include, CancellationToken ct);
     Task SetHighlightsAsync(Guid owner, Guid[] ids, CancellationToken ct);
     Task SetFollowAsync(Guid owner, Guid author, bool follow, CancellationToken ct);
-    Task<List<FollowedPerson>> FollowingAsync(Guid owner, CancellationToken ct);
+    Task<Guid> CopyAsync(Guid owner, Guid list, string name, CancellationToken ct);
+    Task<Relation> RelationAsync(Guid owner, Guid author, CancellationToken ct);
+    Task<PeoplePage> PeopleAsync(Guid owner, string group, string? search, Guid? after, CancellationToken ct);
+    Task RemoveFollowerAsync(Guid owner, Guid follower, CancellationToken ct);
     Task<PagedResult<FeedItem>> FeedAsync(Guid owner, int page, CancellationToken ct);
 }

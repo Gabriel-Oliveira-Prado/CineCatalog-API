@@ -83,7 +83,7 @@ public sealed class MovieServiceTests
         };
 
         _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
-        _movieRepository.Setup(repository => repository.GetByIdWithDetailsAsync(movieId)).ReturnsAsync(movie);
+        _movieRepository.Setup(repository => repository.ForReviewAsync(movieId, userId, null)).ReturnsAsync(movie);
 
         var result = await _service.AddReviewAsync(movieId, userId, request);
 
@@ -108,7 +108,7 @@ public sealed class MovieServiceTests
         movie.AddReview(Guid.NewGuid(), userId, ReviewScore.From(3), null, Now.AddHours(-1));
 
         _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
-        _movieRepository.Setup(repository => repository.GetByIdWithDetailsAsync(movieId)).ReturnsAsync(movie);
+        _movieRepository.Setup(repository => repository.ForReviewAsync(movieId, userId, null)).ReturnsAsync(movie);
 
         Func<Task> act = () => _service.AddReviewAsync(
             movieId,
@@ -131,7 +131,7 @@ public sealed class MovieServiceTests
             .Setup(repository => repository.GetByIdAsync(userId))
             .ReturnsAsync(CreateUser(userId));
         _movieRepository
-            .Setup(repository => repository.GetByIdWithDetailsAsync(movieId))
+            .Setup(repository => repository.ForReviewAsync(movieId, userId, null))
             .ReturnsAsync((Movie?)null);
 
         Func<Task> act = () => _service.AddReviewAsync(
