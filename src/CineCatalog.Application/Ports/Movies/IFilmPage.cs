@@ -1,0 +1,11 @@
+using CineCatalog_API.Application.DTOs;
+
+namespace CineCatalog_API.Application.Ports;
+
+/// <summary>Separa a ficha pública das avaliações dependentes do visitante e das conversas por ID.</summary>
+public interface IFilmPage
+{
+    Task<MovieDetailResponse> DetailsAsync(Guid id, CancellationToken ct);
+    Task<ReviewResponse> ConversationAsync(Guid id, Guid review, CancellationToken ct);
+    Task<ReviewPage> ReviewsAsync(Guid id, Guid? viewer, string? cursor, CancellationToken ct);
+}
