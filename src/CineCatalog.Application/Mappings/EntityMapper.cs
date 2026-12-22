@@ -67,8 +67,7 @@ public static class EntityMapper
             StreamingPlatforms = StreamingPlatformsJson.ToResponse(movie.StreamingCatalog),
             CreatedAt = movie.CreatedAt,
             UpdatedAt = movie.UpdatedAt,
-            Genres = movie.Genres.Select(ToResponse).ToList(),
-            Reviews = movie.Reviews.Select(review => ToResponse(review)).ToList()
+            Genres = movie.Genres.Select(ToResponse).ToList()
         };
     }
 

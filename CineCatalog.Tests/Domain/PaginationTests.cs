@@ -1,5 +1,5 @@
 using CineCatalog_API.Application.DTOs;
-using CineCatalog_API.Application.DTOs.Common;
+using CineCatalog_API.Application.DTOs.Pagination;
 using FluentAssertions;
 using Xunit;
 

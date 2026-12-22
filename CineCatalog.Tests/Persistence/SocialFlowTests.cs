@@ -21,6 +21,15 @@ public sealed class SocialFlowTests : IAsyncLifetime, IClock
     private User[] users = null!;
     private Movie movie = null!;
 
+    [Fact]
+    public void Ficha_publica_nao_inclui_avaliacoes_mesmo_se_ja_estao_carregadas()
+    {
+        movie.Reviews.Should().NotBeEmpty();
+        var card = CineCatalog_API.Application.Mappings.EntityMapper.ToDetailResponse(movie);
+        card.Reviews.Should().BeEmpty();
+        card.ReviewsCount.Should().Be(movie.Reviews.Count);
+    }
+
     public async Task InitializeAsync()
     {
         await connection.OpenAsync();

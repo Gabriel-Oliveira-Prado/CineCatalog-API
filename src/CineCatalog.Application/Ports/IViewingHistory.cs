@@ -1,4 +1,4 @@
-using CineCatalog_API.Application.DTOs.Common;
+using CineCatalog_API.Application.DTOs.Pagination;
 namespace CineCatalog_API.Application.Ports;
 
 public record RecentSearch(string Term, DateTime At);

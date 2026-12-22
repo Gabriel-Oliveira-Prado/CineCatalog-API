@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.DTOs;
-using CineCatalog_API.Application.DTOs.Common;
+using CineCatalog_API.Application.DTOs.Pagination;
 using CineCatalog_API.Application.Interfaces;
 using CineCatalog_API.Application.Exceptions;
 

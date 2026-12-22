@@ -1,29 +1,10 @@
 using System.Text.Json;
 using CineCatalog_API.Domain.ValueObjects;
+using CineCatalog_API.Application.DTOs;
 
-namespace CineCatalog_API.Application.DTOs;
+namespace CineCatalog_API.Application.Mappings;
 
-public class StreamingPlatformResponse
-{
-    public int ProviderId { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string Availability { get; set; } = string.Empty;
-    public string? Link { get; set; }
-    public string? LogoPath { get; set; }
-}
-
-public class StreamingAvailabilityResponse
-{
-    public string Region { get; set; } = "BR";
-    public string Source { get; set; } = "JustWatch via TMDB";
-    public string? Link { get; set; }
-    public List<StreamingPlatformResponse> Platforms { get; set; } = new();
-}
-
-/// <summary>
-/// Maps the legacy HTTP string field into the domain value object. Persistence has its
-/// own codec in Infrastructure so the application core does not depend on EF or SQL.
-/// </summary>
+/// <summary>Converte o campo JSON de plataformas em objetos de domínio e as ofertas em respostas HTTP.</summary>
 public static class StreamingPlatformsJson
 {
     public static StreamingCatalog ToDomain(string? json)
@@ -85,7 +66,7 @@ public static class StreamingPlatformsJson
             .ToList();
     }
 
-    // Compatibility helpers retained for callers that still work with the public DTO.
+    // Compatibilidade com a representação JSON das plataformas.
     public static List<StreamingPlatformResponse> Deserialize(string? json) => ToResponse(ToDomain(json));
 
     public static string Serialize(IEnumerable<StreamingPlatformResponse> platforms)
