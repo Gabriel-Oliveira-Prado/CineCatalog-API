@@ -425,6 +425,20 @@ public class AuthenticationSecurityIntegrationTests
         rateLimited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
+    [Fact]
+    public async Task Swagger_documenta_apenas_acesso_protegido_sem_inventar_contato()
+    {
+        await using var factory = CreateFactory();
+        var provider = factory.Services.GetRequiredService<Swashbuckle.AspNetCore.Swagger.ISwaggerProvider>();
+        var api = provider.GetSwagger("v1");
+
+        api.Info.Contact.Should().BeNull();
+        api.Components.SecuritySchemes["Bearer"].Scheme.Should().Be("bearer");
+        api.Paths["/api/Auth/login"].Operations[Microsoft.OpenApi.Models.OperationType.Post].Security.Should().BeEmpty();
+        api.Paths["/api/Auth/me"].Operations[Microsoft.OpenApi.Models.OperationType.Get].Security.Should().ContainSingle();
+        api.Components.Schemas.Should().NotContainKey("TokenResponse");
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(
         string accessTokenDurationMinutes = "15",
         TestClock? clock = null)
