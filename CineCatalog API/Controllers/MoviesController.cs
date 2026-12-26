@@ -10,7 +10,7 @@ using CineCatalog_API.Application.Ports;
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Pagination;
 using CineCatalog_API.Application.Interfaces;
-using CineCatalog_API.Application.Exceptions;
+using CineCatalog_API.Application.Services;
 
 namespace CineCatalog_API.Controllers
 {
@@ -20,7 +20,7 @@ namespace CineCatalog_API.Controllers
     public class MoviesController : ControllerBase
     {
         private readonly IMovieService _movieService;
-        private readonly IMovieCatalogSyncService _movieCatalogSyncService;
+        private readonly BrowseCatalog _catalog;
         private readonly IValidator<MovieCreateRequest> _createValidator;
         private readonly IValidator<MovieUpdateRequest> _updateValidator;
         private readonly IValidator<ReviewCreateRequest> _reviewCreateValidator;
@@ -28,14 +28,14 @@ namespace CineCatalog_API.Controllers
 
         public MoviesController(
             IMovieService movieService,
-            IMovieCatalogSyncService movieCatalogSyncService,
+            BrowseCatalog catalog,
             IValidator<MovieCreateRequest> createValidator,
             IValidator<MovieUpdateRequest> updateValidator,
             IValidator<ReviewCreateRequest> reviewCreateValidator,
             IValidator<ReviewUpdateRequest> reviewUpdateValidator)
         {
             _movieService = movieService;
-            _movieCatalogSyncService = movieCatalogSyncService;
+            _catalog = catalog;
             _createValidator = createValidator;
             _updateValidator = updateValidator;
             _reviewCreateValidator = reviewCreateValidator;
@@ -48,36 +48,9 @@ namespace CineCatalog_API.Controllers
         [HttpGet]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(PagedResult<MovieResponse>))]
-        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams, [FromServices] ICatalogCache cache)
+        public async Task<IActionResult> Get([FromQuery] MovieQueryParameters queryParams, CancellationToken ct)
         {
-            int[]? highlights = null;
-            if (!string.IsNullOrWhiteSpace(queryParams.Search))
-            {
-                var term = string.Join(' ', queryParams.Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                queryParams.Search = term;
-                // Guarda apenas IDs públicos, nunca a página ou as avaliações de um usuário.
-                var key = ("catalog-search", term.ToLowerInvariant());
-                highlights = await cache.ReadAsync(key, TimeSpan.FromMinutes(10),
-                    () => _movieCatalogSyncService.RefreshSearchAsync(term), HttpContext.RequestAborted, local: false);
-            }
-
-            if (queryParams.ProviderId is int providerId)
-            {
-                var platformKey = ("platform", providerId, queryParams.Search?.ToLowerInvariant());
-                try
-                {
-                    await cache.ReadAsync(platformKey, TimeSpan.FromMinutes(10), async () =>
-                    {
-                        await _movieCatalogSyncService.RefreshPlatformAsync(providerId, highlights, HttpContext.RequestAborted);
-                        return true;
-                    }, HttpContext.RequestAborted, local: false);
-                }
-                catch (ExternalCatalogUnavailableException) { /* Usa as ofertas locais. */ }
-            }
-
-            var userId = TryGetCurrentUserId();
-            var result = await _movieService.GetFilteredAndPaginatedAsync(queryParams, userId, highlights);
-            return Ok(result);
+            return Ok(await _catalog.SearchAsync(queryParams, TryGetCurrentUserId(), ct));
         }
 
         [RequiresScreen("activity")]
@@ -103,15 +76,13 @@ namespace CineCatalog_API.Controllers
         [HttpGet("trending")]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IEnumerable<MovieResponse>))]
-        public async Task<IActionResult> GetTrending([FromServices] IPopularCatalog popular,
-            [FromServices] ICatalogCache cache, CancellationToken ct)
+        public async Task<IActionResult> GetTrending(CancellationToken ct)
         {
-            var result = await cache.ReadAsync("popular", TimeSpan.FromMinutes(2), () => popular.ReadAsync(ct), ct);
-            return Ok(result);
+            return Ok(await _catalog.TrendingAsync(ct));
         }
 
         /// <summary>
-        /// Obtém os detalhes completos de um filme por ID, incluindo avaliações.
+        /// Obtém a ficha pública e a média do filme. As avaliações têm paginação própria.
         /// </summary>
         [HttpGet("{id:guid}")]
         [AllowAnonymous]
@@ -131,12 +102,9 @@ namespace CineCatalog_API.Controllers
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(StreamingAvailabilityResponse))]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetStreamingPlatforms([FromRoute] Guid id,
-            [FromServices] ICatalogCache cache, CancellationToken ct)
+        public async Task<IActionResult> GetStreamingPlatforms([FromRoute] Guid id, CancellationToken ct)
         {
-            var availability = await cache.ReadAsync(("stream", id), TimeSpan.FromMinutes(10),
-                () => _movieCatalogSyncService.GetStreamingAvailabilityAsync(id), ct, local: false);
-            return Ok(availability);
+            return Ok(await _catalog.StreamingAsync(id, ct));
         }
 
         /// <summary>
