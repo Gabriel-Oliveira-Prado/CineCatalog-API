@@ -18,45 +18,6 @@ public sealed partial class Community(CineCatalogDbContext db) : ICommunity
                 .Select(m => new ProfileMovie(m.Id, m.Title, m.ImageUrl, m.ReleaseYear, m.AverageRating)).ToList(), l.IsPublic, l.OrderVersion))
             .ToListAsync(ct);
 
-    public async Task<Guid> SaveListAsync(Guid owner, Guid? id, string name, CancellationToken ct, Guid? firstMovie = null)
-    {
-        MovieList list;
-        if (id.HasValue)
-        {
-            list = await Owned(owner).SingleOrDefaultAsync(l => l.Id == id, ct)
-                ?? throw new NotFoundException("Playlist não encontrada.");
-            list.Rename(name);
-        }
-        else
-        {
-            list = MovieList.Create(owner, name);
-            // Ao criar pela ficha, gravar a lista e seu primeiro item na mesma transação.
-            if (firstMovie is Guid movieId)
-            {
-                var movie = await db.Movies.FindAsync([movieId], ct) ?? throw new NotFoundException("Filme não encontrado.");
-                list.SetMembership(movie, true);
-            }
-            db.Add(list);
-        }
-        if (await Owned(owner).AnyAsync(l => l.Id != list.Id && l.Name.ToLower() == list.Name.ToLower(), ct))
-            throw new ConflictException("Você já tem uma playlist com esse nome.");
-        await db.SaveChangesAsync(ct);
-        return list.Id;
-    }
-
-    public async Task<Guid> CopyAsync(Guid owner, Guid list, string name, CancellationToken ct)
-    {
-        var source = await db.Set<MovieList>().AsNoTracking().Include(l => l.Items)
-            .SingleOrDefaultAsync(l => l.Id == list && l.IsPublic && db.Users.Any(u => u.Id == l.UserId && u.IsActive), ct)
-            ?? throw new NotFoundException("Playlist pública não encontrada.");
-        var copy = source.CopyFor(owner, name);
-        if (await Owned(owner).AnyAsync(l => l.Name.ToLower() == copy.Name.ToLower(), ct))
-            throw new ConflictException("Você já tem uma playlist com esse nome.");
-        db.Add(copy);
-        await db.SaveChangesAsync(ct);
-        return copy.Id;
-    }
-
     public async Task ReorderAsync(Guid owner, Guid id, long version, Guid[] ids, CancellationToken ct)
     {
         var list = await Owned(owner).Include(l => l.Items).SingleOrDefaultAsync(l => l.Id == id, ct)

@@ -12,6 +12,7 @@ using Xunit;
 namespace CineCatalog.Tests.Persistence;
 
 using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Application.Services;
 
 public sealed class SocialFlowTests : IAsyncLifetime, IClock
 {
@@ -95,10 +96,11 @@ public sealed class SocialFlowTests : IAsyncLifetime, IClock
     public async Task Copia_exige_publicacao_e_nasce_privada()
     {
         var service = new Community(db);
-        var original = await service.SaveListAsync(users[0].Id,null,"Cinema",default,movie.Id);
-        await Assert.ThrowsAsync<NotFoundException>(()=>service.CopyAsync(users[1].Id,original,"Minha",default));
+        var playlists = new PlaylistService(new PlaylistRepository(db), new MovieRepository(db), db);
+        var original = await playlists.CreateAsync(users[0].Id, "Cinema", movie.Id, default);
+        await Assert.ThrowsAsync<NotFoundException>(() => playlists.CopyAsync(users[1].Id, original, "Minha", default));
         await service.SetVisibilityAsync(users[0].Id,original,true,default);
-        var copy = await service.CopyAsync(users[1].Id,original,"Minha",default);
+        var copy = await playlists.CopyAsync(users[1].Id, original, "Minha", default);
         await service.DeleteListAsync(users[0].Id,original,default);
         db.ChangeTracker.Clear();
         var result = (await service.ListsAsync(users[1].Id,default)).Single();
@@ -128,6 +130,20 @@ public sealed class SocialFlowTests : IAsyncLifetime, IClock
         updated.RatingTotal.Should().Be(21);
         updated.ReviewsCount.Should().Be(7);
         updated.AverageRating.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Nome_da_playlist_pertence_ao_titular_e_nao_se_repete_na_mesma_conta()
+    {
+        var playlists = new PlaylistService(new PlaylistRepository(db), new MovieRepository(db), db);
+        var owner = users[0].Id;
+        var first = await playlists.CreateAsync(owner, "Favoritos", null, default);
+        await playlists.CreateAsync(users[1].Id, "Favoritos", null, default);
+        await Assert.ThrowsAsync<NotFoundException>(() => playlists.RenameAsync(users[1].Id, first, "Outra", default));
+        await playlists.RenameAsync(owner, first, "Sábado", default);
+        await Assert.ThrowsAsync<ConflictException>(() => playlists.CreateAsync(owner, "  sábado  ", null, default));
+        db.ChangeTracker.Clear();
+        (await new Community(db).ListsAsync(owner, default)).Single().Name.Should().Be("Sábado");
     }
 
     public async Task DisposeAsync()

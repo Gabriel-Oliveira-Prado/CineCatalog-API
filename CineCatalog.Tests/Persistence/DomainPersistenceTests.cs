@@ -246,7 +246,8 @@ public sealed class DomainPersistenceTests
         db.AddRange(owner, other, movie);
         await db.SaveChangesAsync();
         var community = new Community(db);
-        var id = await community.SaveListAsync(owner.Id, null, "  Sábado  ", default, movie.Id);
+        var playlists = new CineCatalog_API.Application.Services.PlaylistService(new PlaylistRepository(db), new MovieRepository(db), db);
+        var id = await playlists.CreateAsync(owner.Id, "  Sábado  ", movie.Id, default);
         db.ChangeTracker.Clear();
         var list = (await community.ListsAsync(owner.Id, default)).Single();
         list.Name.Should().Be("Sábado");
@@ -708,7 +709,8 @@ public sealed class DomainPersistenceTests
         db.AddRange(owner, first, second, extra);
         await db.SaveChangesAsync();
         var community = new Community(db);
-        var id = await community.SaveListAsync(owner.Id, null, "Sábado", default, first.Id);
+        var playlists = new CineCatalog_API.Application.Services.PlaylistService(new PlaylistRepository(db), new MovieRepository(db), db);
+        var id = await playlists.CreateAsync(owner.Id, "Sábado", first.Id, default);
         await community.SetMembershipAsync(owner.Id, id, second.Id, true, default);
         await community.SetVisibilityAsync(owner.Id, id, true, default);
         var version = (await community.ListsAsync(owner.Id, default)).Single().OrderVersion;

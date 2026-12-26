@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Application.Services;
 using CineCatalog_API.Contracts.Playlists;
 using CineCatalog_API.Contracts.Profiles;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CineCatalog_API.Controllers;
 
 [ApiController, Authorize, Route("api/me"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class CommunityController(ICommunity community) : ControllerBase
+public sealed class CommunityController(ICommunity community, PlaylistService playlists) : ControllerBase
 {
     // RequiresScreen já verifica se o identificador autenticado é um GUID válido.
     private Guid Owner => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -19,12 +20,12 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
 
     [HttpPost("lists"), RequiresScreen("lists")]
     public async Task<IActionResult> Create(CreatePlaylistRequest body, CancellationToken ct) =>
-        Ok(new { id = await community.SaveListAsync(Owner, null, body.Name, ct, body.MovieId) });
+        Ok(new { id = await playlists.CreateAsync(Owner, body.Name, body.MovieId, ct) });
 
     [HttpPut("lists/{id:guid}"), RequiresScreen("lists")]
     public async Task<IActionResult> Rename(Guid id, RenamePlaylistRequest body, CancellationToken ct)
     {
-        await community.SaveListAsync(Owner, id, body.Name, ct);
+        await playlists.RenameAsync(Owner, id, body.Name, ct);
         return NoContent();
     }
 
@@ -74,7 +75,7 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
     /// <summary>Cria uma cópia independente para a conta da sessão sem alterar a playlist original.</summary>
     [HttpPost("lists/{id:guid}/copy"), RequiresScreen("lists")]
     public async Task<IActionResult> Copy(Guid id, CopyPlaylistRequest body, CancellationToken ct) =>
-        Ok(new { id = await community.CopyAsync(Owner, id, body.Name, ct) });
+        Ok(new { id = await playlists.CopyAsync(Owner, id, body.Name, ct) });
 
     [HttpGet("following/{author:guid}"), RequiresScreen("following")]
     public Task<Relation> Relation(Guid author, CancellationToken ct) => community.RelationAsync(Owner, author, ct);
