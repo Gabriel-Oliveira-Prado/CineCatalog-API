@@ -1,10 +1,6 @@
 namespace CineCatalog_API.Application.Models;
 
-public sealed class AuthSessionOptions
-{
-    public double RefreshTokenDurationDays { get; init; } = 30;
-}
-
+/// <summary>Limites de importação e região padrão das ofertas de streaming.</summary>
 public sealed class CatalogSyncPolicy
 {
     public int MaximumSearchImports { get; init; } = 20;
