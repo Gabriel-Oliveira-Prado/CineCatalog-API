@@ -74,6 +74,10 @@ As implementações ficam em `Services` e coordenam agregados, portas de saída 
 
 - `AuthService`: cadastro, login, rotação de sessão, logout, perfil, senha e exclusão de conta.
 - `MovieService`: catálogo paginado, criação e edição de filmes e comandos de avaliação executados por meio do agregado `Movie`.
+- `BrowseCatalog`: normaliza a pesquisa, coordena a atualização das ofertas e só aplica a nota do visitante depois da leitura dos dados compartilhados.
+- `MovieDiscoveryService`: combina sugestões locais e externas, resolve referências, franquias e títulos semelhantes.
+- `MovieCreditsService`: lê elenco e direção juntos e preserva o elenco local quando o provedor está indisponível.
+- `PlaylistService`: coordena criação, cópia e renomeação. `IPlaylistRepository` filtra as listas do titular ou as publicadas por contas ativas. `MovieList` valida o nome e cria uma cópia privada com a ordem original.
 - `GenreService`: ciclo de vida de gêneros com detecção de duplicidade.
 - `FavoriteService`: inclusão, remoção e consulta de favoritos.
 - `MovieCatalogSyncService`: política local-first, importação sob demanda, filmes em alta e disponibilidade de streaming sem depender diretamente do TMDb.
@@ -99,7 +103,7 @@ As implementações ficam em `Services` e coordenam agregados, portas de saída 
 - `DTOs`: contratos HTTP de autenticação, filmes, gêneros, avaliações, streaming e paginação.
 - `Validators`: validação de borda com FluentValidation. As invariantes essenciais também existem no domínio.
 - `Mappings/EntityMapper.cs`: tradução explícita entre entidades e DTOs de resposta.
-- `Models/ApplicationOptions.cs`: políticas de sessão e sincronização do catálogo.
+- `Models/AuthSessionOptions.cs` e `Models/CatalogSyncPolicy.cs`: prazos de sessão e limites de importação.
 - `Exceptions`: erros de aplicação, como recurso não encontrado, conflito, acesso proibido e indisponibilidade do catálogo externo.
 - `DependencyInjection.cs`: registra casos de uso e validadores, sem registrar adaptadores externos.
 
@@ -130,7 +134,7 @@ A autenticação aceita JWT pelo header `Authorization: Bearer` ou pelo cookie s
 ### Catálogo externo (`ExternalServices/Tmdb`)
 
 - `TmdbClient` é o adaptador de `IExternalMovieCatalog` e a camada anticorrupção do TMDb.
-- `TmdbDtos.cs` e `TmdbWatchProviderDtos.cs` são contratos privados do provedor e não atravessam a porta.
+- `ExternalServices/Tmdb/Contracts/` contém os contratos do provedor, um por arquivo. Os nomes JSON externos não atravessam a porta da aplicação.
 - `TmdbSettings` contém URL, credencial do **serviço externo**, URL de imagens e região.
 - `TmdbHttpClientBuilderExtensions` e `TmdbResilienceSettings` configuram fallback, circuit breaker e timeout com Polly.
 
@@ -147,7 +151,7 @@ O cliente limita respostas JSON a 2 MB, limita profundidade de desserialização
 ### Controllers
 
 - `AuthController`: cadastro, sessão por cookies seguros, refresh, logout, perfil, senha e exclusão da conta.
-- `MoviesController`: consultas, sincronização externa, CRUD, streaming e avaliações.
+- `MoviesController`, `DiscoveryController` e `CastController`: recebem filtros, identificadores e a identidade da sessão. A escolha entre fontes de dados pertence à aplicação.
 - `GenresController`: CRUD de gêneros.
 - `FavoritesController`: favoritos do usuário autenticado.
 
@@ -158,12 +162,28 @@ Os controllers validam a entrada, extraem o usuário autenticado e delegam aos c
 - `Program.cs` registra Application e Infrastructure, CORS, limitador das rotas de autenticação, Swagger, autenticação e autorização.
 - `Middlewares/GlobalExceptionMiddleware.cs` converte exceções de domínio e aplicação em `ProblemDetails` sem expor stack trace na resposta.
 - `Extensions/SwaggerConfiguration.cs` configura a documentação OpenAPI e o esquema JWT Bearer.
+- `Filters/RequiresScreenAttribute.cs` confere a permissão e, nas rotas administrativas, o nível da conta. A validação de propriedade da lista ou da avaliação continua separada.
 - `appsettings*.json` contém configuração não secreta; segredos devem vir de User Secrets ou variáveis de ambiente.
 - `Properties/launchSettings.json` define `http://localhost:5298` e `https://localhost:7205` para desenvolvimento.
 
 Antes de aceitar tráfego, exceto no ambiente `Testing`, o host tenta aplicar migrações e executar o seed idempotente. Falhas são registradas; não há rotina de limpeza de banco na inicialização.
 
-## Fluxo hexagonal de exemplo
+## Contratos e fluxo dos dados
+
+Cada arquivo de contrato descreve uma entrada ou uma saída. Um DTO transporta dados entre camadas. A entidade de domínio decide se uma mudança é válida.
+
+| Operação | Origem e destino |
+|---|---|
+| Login | `UserLoginRequest` recebe e-mail e senha. O serviço retorna `TokenResponse` internamente. O controlador grava os cookies HttpOnly e entrega apenas os vencimentos em `SessionResponse`. |
+| Catálogo | `MovieQueryParameters` recebe os filtros. `DTOs/Pagination/PagedResult<T>` reúne itens, número, tamanho e total. O tipo de cada item é o `T`: no catálogo é `MovieResponse`. |
+| Ficha | `MovieDetailResponse` contém os totais públicos, sem texto ou nota pessoal. O campo legado `reviews` permanece vazio. |
+| Avaliações | `ReviewPage` envia `items` e `nextCursor`. Só a primeira página busca a avaliação da conta em `viewerReview`; a coleção não a duplica. O cursor não concede permissões. |
+| Playlists | Os contratos em `CineCatalog API/Contracts/Playlists` recebem apenas os dados de cada ação. O dono vem da sessão, e a ordem traz a versão que o usuário viu. |
+| Administração | `AdminPage<T>` traz até 12 itens e `hasMore`. A pesquisa por nome projeta `CommentAuthor`; a tela só pede `AdminComment` depois de selecionar o autor. |
+
+Na exclusão de conta, o repositório carrega até 100 filmes por consulta, com as avaliações do titular. O agregado ajusta a média e a quantidade. O EF mantém as mudanças rastreadas até a confirmação única; o lote limita a leitura de cada consulta, não a memória da transação inteira.
+
+### Fluxo hexagonal de exemplo
 
 Ao criar uma avaliação:
 
@@ -181,7 +201,7 @@ Trocar SQL Server, BCrypt, o emissor JWT ou TMDb exige um novo adaptador para a 
 
 ## Testes
 
-- `Architecture/ArchitectureTests.cs`: direção das dependências.
+- `Architecture/ArchitectureTests.cs`: direção das dependências, construtores dos controladores e separação dos contratos HTTP.
 - `Domain`: invariantes, atomicidade dos mutadores, value objects e paginação.
 - `Services`: casos de uso e regras exercitadas com portas simuladas.
 - `Persistence/DomainPersistenceTests.cs`: materialização do modelo rico e concorrência com SQLite.

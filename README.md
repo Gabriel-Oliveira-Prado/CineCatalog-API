@@ -165,7 +165,7 @@ flowchart LR
 
 Testes de arquitetura verificam automaticamente que `Domain` não referencia camadas externas, `Application` não referencia `Infrastructure`/API e `Infrastructure` não referencia a API.
 
-As portas de entrada ficam em `src/CineCatalog.Application/Interfaces`. As portas de saída ficam em `src/CineCatalog.Application/Ports`; suas implementações ficam em `src/CineCatalog.Infrastructure`. Consulte [API_STRUCTURE.md](API_STRUCTURE.md) para o detalhamento arquivo a arquivo.
+Os controladores chamam os casos de uso em `Application/Services` ou contratos de leitura. As portas em `Application/Ports` são agrupadas por recurso, e os adaptadores de persistência e de serviços externos ficam em `Infrastructure`. Veja [o mapa de contratos e o fluxo dos dados](API_STRUCTURE.md#contratos-e-fluxo-dos-dados).
 
 ## Modelo de domínio
 
@@ -181,7 +181,7 @@ As portas de entrada ficam em `src/CineCatalog.Application/Interfaces`. As porta
 
 | Value object | Invariantes principais |
 |---|---|
-| `ReviewScore` | Inteiro entre **1 e 5** |
+| `ReviewScore` | Inteiro entre **1 e 6**: F = 1, D = 2, C = 3, B = 4, A = 5 e S = 6 |
 | `EmailAddress` | E-mail válido, normalizado e limitado |
 | `MovieMetadata` | Campos obrigatórios, limites, ano/duração e URLs HTTP/HTTPS |
 | `StreamingCatalog` / `StreamingOffer` | Ofertas normalizadas, agrupadas por provedor e ordenadas |
@@ -252,7 +252,8 @@ Somente um operador do banco deve atribuir o nível 2, após conferir o ID da co
 | Rota | Uso |
 | --- | --- |
 | GET /api/films/{id} | Ficha sem carregar todas as avaliações. |
-| GET /api/films/{id}/reviews?number=1 | Quatro avaliações por página, priorizando a do titular. |
+| GET /api/films/{id}/reviews | Até quatro avaliações da comunidade por página. A primeira resposta separa a avaliação do visitante em `viewerReview`. Envie `?cursor={nextCursor}` para continuar; se for nulo, a consulta terminou. |
+| GET /api/films/{id}/reviews/{reviewId} | Carrega uma conversa pelo comentário de origem. Uma avaliação sem texto não tem conversa. |
 | POST /api/reports/{reviewId} | Denúncia autenticada de comentário de terceiro: Spam, Ofensa, Spoiler ou Outro. |
 | GET /api/admin/overview | Contas, suspensões, filmes, comentários, denúncias, atividade dos últimos sete dias (UTC), sincronização e métricas. |
 | GET /api/admin/overview?compact=true | Só a função autorizada, sem agregações de usuários. |
@@ -312,7 +313,7 @@ Em desenvolvimento com o perfil HTTPS, a base é `https://localhost:7205`. O Swa
 | `PUT` | `/{id}` | Admin | Atualiza um filme |
 | `DELETE` | `/{id}` | Admin | Remove um filme e retorna `204` |
 | `POST` | `/{id}/reviews` | JWT | Adiciona avaliação com nota de **1 a 6** |
-| `GET` | `/{id}/reviews` | Público | Lista avaliações do filme |
+| `GET` | `/{id}/reviews` | Público | Mesmo contrato paginado de `/api/films/{id}/reviews`; aceita `cursor` |
 | `PUT` | `/{id}/reviews/{reviewId}` | JWT, autor | Atualiza uma avaliação própria |
 | `DELETE` | `/{id}/reviews/{reviewId}` | JWT, autor | Remove uma avaliação própria e retorna `204` |
 
@@ -503,7 +504,8 @@ O workflow `.github/workflows/ci.yml` restaura, compila com warnings como erros,
 ```text
 CineCatalog-API/
 ├── CineCatalog API/                  # Host e adaptadores HTTP
-│   ├── Controllers/                  # Auth, Movies, Genres e Favorites
+│   ├── Contracts/                    # Corpos HTTP por operação
+│   ├── Controllers/                  # Rotas e adaptação de entrada e saída
 │   ├── Extensions/                   # Swagger
 │   ├── Middlewares/                  # Tradução global de exceções
 │   ├── Program.cs                    # Composition root e pipeline
@@ -516,7 +518,7 @@ CineCatalog-API/
 │   │   └── Exceptions/
 │   ├── CineCatalog.Application/
 │   │   ├── Interfaces/               # Portas de entrada
-│   │   ├── Ports/                    # Portas de saída
+│   │   ├── Ports/                    # Portas por recurso e modelos de leitura
 │   │   ├── Services/                 # Casos de uso
 │   │   ├── DTOs/                     # Contratos de entrada e saída
 │   │   ├── Validators/
