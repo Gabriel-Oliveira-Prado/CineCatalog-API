@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using CineCatalog_API.Application.Ports;
+using CineCatalog_API.Contracts.Playlists;
+using CineCatalog_API.Contracts.Profiles;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,37 +13,31 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
 {
     // RequiresScreen já verifica se o identificador autenticado é um GUID válido.
     private Guid Owner => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    public record ListName([Required, StringLength(80)] string Name);
-    public record NewList([Required, StringLength(80)] string Name, Guid? MovieId = null);
-    public record Selection([Required, MaxLength(4)] Guid[] MovieIds);
 
     [HttpGet("lists"), RequiresScreen("lists")]
     public Task<List<PersonalList>> Lists(CancellationToken ct) => community.ListsAsync(Owner, ct);
 
     [HttpPost("lists"), RequiresScreen("lists")]
-    public async Task<IActionResult> Create(NewList body, CancellationToken ct) =>
+    public async Task<IActionResult> Create(CreatePlaylistRequest body, CancellationToken ct) =>
         Ok(new { id = await community.SaveListAsync(Owner, null, body.Name, ct, body.MovieId) });
 
     [HttpPut("lists/{id:guid}"), RequiresScreen("lists")]
-    public async Task<IActionResult> Rename(Guid id, ListName body, CancellationToken ct)
+    public async Task<IActionResult> Rename(Guid id, RenamePlaylistRequest body, CancellationToken ct)
     {
         await community.SaveListAsync(Owner, id, body.Name, ct);
         return NoContent();
     }
 
-    public record ListOrder([Required] Guid[] MovieIds, [property: System.Text.Json.Serialization.JsonRequired] long OrderVersion);
-
+    /// <summary>Reordena apenas a versão da playlist que o usuário visualizou.</summary>
     [HttpPut("lists/{id:guid}/order"), RequiresScreen("lists")]
-    public async Task<IActionResult> Reorder(Guid id, ListOrder body, CancellationToken ct)
+    public async Task<IActionResult> Reorder(Guid id, ReorderPlaylistRequest body, CancellationToken ct)
     {
         await community.ReorderAsync(Owner, id, body.OrderVersion, body.MovieIds, ct);
         return NoContent();
     }
 
-    public record ListVisibility([property: System.Text.Json.Serialization.JsonRequired] bool IsPublic);
-
     [HttpPut("lists/{id:guid}/visibility"), RequiresScreen("lists")]
-    public async Task<IActionResult> SetVisibility(Guid id, ListVisibility body, CancellationToken ct)
+    public async Task<IActionResult> SetVisibility(Guid id, SetPlaylistVisibilityRequest body, CancellationToken ct)
     {
         await community.SetVisibilityAsync(Owner, id, body.IsPublic, ct);
         return NoContent();
@@ -69,14 +65,15 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
     }
 
     [HttpPut("highlights"), RequiresScreen("profile")]
-    public async Task<IActionResult> Highlights(Selection body, CancellationToken ct)
+    public async Task<IActionResult> Highlights(SetProfileHighlightsRequest body, CancellationToken ct)
     {
         await community.SetHighlightsAsync(Owner, body.MovieIds, ct);
         return NoContent();
     }
 
+    /// <summary>Cria uma cópia independente para a conta da sessão sem alterar a playlist original.</summary>
     [HttpPost("lists/{id:guid}/copy"), RequiresScreen("lists")]
-    public async Task<IActionResult> Copy(Guid id, ListName body, CancellationToken ct) =>
+    public async Task<IActionResult> Copy(Guid id, CopyPlaylistRequest body, CancellationToken ct) =>
         Ok(new { id = await community.CopyAsync(Owner, id, body.Name, ct) });
 
     [HttpGet("following/{author:guid}"), RequiresScreen("following")]
@@ -87,6 +84,7 @@ public sealed class CommunityController(ICommunity community) : ControllerBase
         [StringLength(80)] string? search = null, Guid? after = null) =>
         community.PeopleAsync(Owner, group, search, after, ct);
 
+    /// <summary>Remove o seguidor sem alterar a relação na direção contrária.</summary>
     [HttpDelete("followers/{follower:guid}"), RequiresScreen("following")]
     public async Task<IActionResult> RemoveFollower(Guid follower, CancellationToken ct)
     {
