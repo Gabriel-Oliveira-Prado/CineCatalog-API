@@ -86,6 +86,34 @@ public sealed class FavoriteServiceTests
         _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task Favoritos_buscam_apenas_as_notas_da_lista_e_preservam_filmes_sem_nota()
+    {
+        var owner = Guid.NewGuid();
+        var rated = CreateMovie(Guid.NewGuid());
+        var other = CreateMovie(Guid.NewGuid());
+        _userRepository.Setup(r => r.GetByIdAsync(owner)).ReturnsAsync(CreateUser(owner));
+        _favoriteRepository.Setup(r => r.GetUserFavoritesAsync(owner)).ReturnsAsync(new[] { rated, other });
+        _reviewRepository.Setup(r => r.RatingsAsync(owner, It.Is<Guid[]>(ids =>
+                ids.Length == 2 && ids[0] == rated.Id && ids[1] == other.Id)))
+            .ReturnsAsync(new Dictionary<Guid, int> { [rated.Id] = 5 });
+
+        var results = (await _service.GetUserFavoritesAsync(owner)).ToArray();
+
+        results[0].CurrentUserReviewRating.Should().Be(5);
+        results[1].CurrentUserReviewRating.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Favoritos_vazios_nao_consultam_avaliacoes()
+    {
+        var owner = Guid.NewGuid();
+        _userRepository.Setup(r => r.GetByIdAsync(owner)).ReturnsAsync(CreateUser(owner));
+        _favoriteRepository.Setup(r => r.GetUserFavoritesAsync(owner)).ReturnsAsync(Array.Empty<Movie>());
+        (await _service.GetUserFavoritesAsync(owner)).Should().BeEmpty();
+        _reviewRepository.VerifyNoOtherCalls();
+    }
+
     private static User CreateUser(Guid id)
     {
         return User.Register(

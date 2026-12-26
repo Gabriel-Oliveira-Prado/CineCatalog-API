@@ -42,6 +42,19 @@ public sealed class MovieRepository : IMovieRepository
             .ThenInclude(r => r.User)
             .SingleOrDefaultAsync(m => m.Id == id);
 
+    public async Task<IReadOnlyList<Movie>> ReviewedByAsync(Guid userId, Guid? afterMovieId, int size)
+    {
+        var reviewed = _context.Movies.Where(m => m.Reviews.Any(r => r.UserId == userId));
+        if (afterMovieId is Guid cursor)
+            reviewed = reviewed.Where(m => m.Id.CompareTo(cursor) > 0);
+
+        // O índice único (UserId, MovieId) identifica uma avaliação por filme.
+        // Conserva o rastreamento e a versão original do filme para a concorrência otimista.
+        return await reviewed.OrderBy(m => m.Id).Take(size)
+            .Include(m => m.Reviews.Where(r => r.UserId == userId))
+            .ToListAsync();
+    }
+
     public async Task<(IReadOnlyList<Movie> Movies, int TotalCount)> GetFilteredAndPaginatedAsync(
         string? search,
         string? genre,

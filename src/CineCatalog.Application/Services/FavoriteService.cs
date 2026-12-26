@@ -69,9 +69,10 @@ public sealed class FavoriteService : IFavoriteService
         var responses = (await _favoriteRepository.GetUserFavoritesAsync(userId))
             .Select(EntityMapper.ToResponse)
             .ToList();
-        var reviewsByMovie = (await _reviewRepository.GetByUserIdAsync(userId))
-            .GroupBy(review => review.MovieId)
-            .ToDictionary(group => group.Key, group => group.First().Rating.Value);
+        if (responses.Count == 0) return responses;
+
+        // A lista precisa da nota do titular, não do texto nem das demais avaliações.
+        var reviewsByMovie = await _reviewRepository.RatingsAsync(userId, responses.Select(m => m.Id).ToArray());
 
         foreach (var movie in responses)
         {

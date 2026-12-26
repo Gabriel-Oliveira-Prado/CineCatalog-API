@@ -14,7 +14,7 @@ public sealed class WatchlistService(IWatchlistRepository entries, IMovieReposit
     {
         var result = (await entries.ListAsync(userId)).Select(EntityMapper.ToResponse).ToList();
         if (result.Count == 0) return result;
-        var ratings = (await reviews.GetByUserIdAsync(userId)).ToDictionary(r => r.MovieId, r => r.Rating.Value);
+        var ratings = await reviews.RatingsAsync(userId, result.Select(m => m.Id).ToArray());
         foreach (var movie in result)
             if (ratings.TryGetValue(movie.Id, out var rating)) movie.CurrentUserReviewRating = rating;
         return result;

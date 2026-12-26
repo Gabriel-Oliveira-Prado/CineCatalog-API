@@ -12,7 +12,6 @@ namespace CineCatalog_API.Application.Services;
 public sealed class AuthService : IAuthService
 {
     private readonly IUserRepository _userRepository;
-    private readonly IReviewRepository _reviewRepository;
     private readonly IMovieRepository _movieRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAccessTokenIssuer _accessTokenIssuer;
@@ -24,7 +23,6 @@ public sealed class AuthService : IAuthService
 
     public AuthService(
         IUserRepository userRepository,
-        IReviewRepository reviewRepository,
         IMovieRepository movieRepository,
         IPasswordHasher passwordHasher,
         IAccessTokenIssuer accessTokenIssuer,
@@ -40,7 +38,6 @@ public sealed class AuthService : IAuthService
         }
 
         _userRepository = userRepository;
-        _reviewRepository = reviewRepository;
         _movieRepository = movieRepository;
         _passwordHasher = passwordHasher;
         _accessTokenIssuer = accessTokenIssuer;
@@ -171,15 +168,24 @@ public sealed class AuthService : IAuthService
     public async Task DeleteAccountAsync(Guid userId)
     {
         var user = await GetRequiredUserAsync(userId);
-        var reviews = await _reviewRepository.GetByUserIdAsync(userId);
         var now = _clock.UtcNow;
+        Guid? afterMovieId = null;
+        const int batchSize = 100;
 
-        foreach (var review in reviews)
+        // O cursor avança pelo identificador imutável do filme. As alterações ficam
+        // rastreadas até a confirmação única da exclusão da conta e das novas médias.
+        while (true)
         {
-            var movie = await _movieRepository.ForReviewAsync(review.MovieId, userId, review.Id)
-                ?? throw new NotFoundException("Filme não encontrado.");
+            var movies = await _movieRepository.ReviewedByAsync(userId, afterMovieId, batchSize);
+            foreach (var movie in movies)
+            {
+                // O rastreador pode já conhecer avaliações de terceiros. Só a do titular sai.
+                var review = movie.Reviews.Single(r => r.UserId == userId);
+                movie.RemoveReview(review.Id, userId, now);
+            }
 
-            movie.RemoveReview(review.Id, userId, now);
+            if (movies.Count < batchSize) break;
+            afterMovieId = movies[^1].Id;
         }
 
         _userRepository.Remove(user);

@@ -17,7 +17,6 @@ public sealed class AuthServiceTests
     private const double RefreshTokenDurationDays = 7;
 
     private readonly Mock<IUserRepository> _userRepository = new();
-    private readonly Mock<IReviewRepository> _reviewRepository = new();
     private readonly Mock<IMovieRepository> _movieRepository = new();
     private readonly Mock<IPasswordHasher> _passwordHasher = new();
     private readonly Mock<IAccessTokenIssuer> _accessTokenIssuer = new();
@@ -32,7 +31,6 @@ public sealed class AuthServiceTests
         _clock.SetupGet(clock => clock.UtcNow).Returns(Now);
         _service = new AuthService(
             _userRepository.Object,
-            _reviewRepository.Object,
             _movieRepository.Object,
             _passwordHasher.Object,
             _accessTokenIssuer.Object,
@@ -273,7 +271,7 @@ public sealed class AuthServiceTests
         var otherUserId = Guid.NewGuid();
         var user = CreateUser(userId);
         var movie = CreateMovie();
-        var reviewToRemove = movie.AddReview(
+        movie.AddReview(
             Guid.NewGuid(),
             userId,
             ReviewScore.From(4),
@@ -288,12 +286,9 @@ public sealed class AuthServiceTests
         var userRemovedAfterAggregateUpdate = false;
 
         _userRepository.Setup(repository => repository.GetByIdAsync(userId)).ReturnsAsync(user);
-        _reviewRepository
-            .Setup(repository => repository.GetByUserIdAsync(userId))
-            .ReturnsAsync((IReadOnlyList<Review>)new[] { reviewToRemove });
         _movieRepository
-            .Setup(repository => repository.ForReviewAsync(movie.Id, userId, reviewToRemove.Id))
-            .ReturnsAsync(movie);
+            .Setup(repository => repository.ReviewedByAsync(userId, null, It.IsAny<int>()))
+            .ReturnsAsync(new[] { movie });
         _userRepository
             .Setup(repository => repository.Remove(user))
             .Callback(() =>
@@ -312,8 +307,7 @@ public sealed class AuthServiceTests
         movie.ReviewsCount.Should().Be(1);
         movie.AverageRating.Should().Be(2);
         movie.UpdatedAt.Should().Be(Now);
-        _reviewRepository.Verify(repository => repository.GetByUserIdAsync(userId), Times.Once);
-        _movieRepository.Verify(repository => repository.ForReviewAsync(movie.Id, userId, reviewToRemove.Id), Times.Once);
+        _movieRepository.Verify(repository => repository.ReviewedByAsync(userId, null, It.IsAny<int>()), Times.Once);
         _userRepository.Verify(repository => repository.Remove(user), Times.Once);
         _unitOfWork.Verify(unit => unit.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }

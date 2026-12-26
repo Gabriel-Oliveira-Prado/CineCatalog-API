@@ -8,6 +8,8 @@ public interface IMovieRepository
     Task<Movie?> GetByIdAsync(Guid id);
     Task<Movie?> GetByIdWithDetailsAsync(Guid id);
     Task<Movie?> ForReviewAsync(Guid id, Guid actor, Guid? reviewId);
+    /// <summary>Próximo lote de filmes do titular, com a avaliação a remover em cada agregado.</summary>
+    Task<IReadOnlyList<Movie>> ReviewedByAsync(Guid userId, Guid? afterMovieId, int size);
     Task<(IReadOnlyList<Movie> Movies, int TotalCount)> GetFilteredAndPaginatedAsync(
         string? search,
         string? genre,

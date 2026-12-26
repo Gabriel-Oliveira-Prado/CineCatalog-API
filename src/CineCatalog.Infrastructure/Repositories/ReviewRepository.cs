@@ -1,7 +1,6 @@
 using CineCatalog_API.Application.DTOs;
 using CineCatalog_API.Application.DTOs.Pagination;
 using CineCatalog_API.Application.Ports;
-using CineCatalog_API.Domain.Entities;
 using CineCatalog_API.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,14 +13,6 @@ public sealed class ReviewRepository : IReviewRepository
     public ReviewRepository(CineCatalogDbContext context)
     {
         _context = context;
-    }
-
-    public async Task<IReadOnlyList<Review>> GetByUserIdAsync(Guid userId)
-    {
-        return await _context.Reviews
-            .AsNoTracking()
-            .Where(review => review.UserId == userId)
-            .ToListAsync();
     }
 
     public Task<Dictionary<Guid, int>> RatingsAsync(Guid userId, Guid[] movieIds) =>
