@@ -89,12 +89,13 @@ public sealed class DomainPersistenceTests
         var first = await repo.CommentsAsync(author.Id, 1, default, oldest:true);
         first.Items.Select(c => c.Comment).Should().Equal("Texto 1","Texto 2","Texto 3","Texto 4");
         var mod = new Moderation(db);
-        (await mod.ListAsync("comments", "Texto", 1, null, default)).Items.Should().BeEmpty();
-        var authors = await mod.ListAsync("comment-authors","au",1,null,default);
-        authors.Items.Should().ContainSingle(x => x.Id == author.Id && x.Text == null);
-        var messages = await mod.ListAsync("comments","",1,author.Id.ToString(),default);
+        (await mod.CommentsAsync(null, 1, default)).Items.Should().BeEmpty();
+        var authors = await mod.AuthorsAsync("au", 1, default);
+        authors.Items.Should().ContainSingle(x => x.Id == author.Id);
+        authors.Items.Single().GetType().GetProperties().Select(p => p.Name).Should().BeEquivalentTo("Id", "Title", "Image");
+        var messages = await mod.CommentsAsync(author.Id, 1, default);
         messages.Items.Should().HaveCount(5).And.NotContain(x => x.Text == "Texto 6");
-        await Assert.ThrowsAsync<BadRequestException>(() => mod.ListAsync("comment-authors"," ",1,null,default));
+        await Assert.ThrowsAsync<BadRequestException>(() => mod.AuthorsAsync(" ", 1, default));
     }
 
     [Fact]

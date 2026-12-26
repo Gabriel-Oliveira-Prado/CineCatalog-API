@@ -439,6 +439,34 @@ public class AuthenticationSecurityIntegrationTests
         api.Components.Schemas.Should().NotContainKey("TokenResponse");
     }
 
+    [Fact]
+    public async Task Swagger_distingue_as_projecoes_do_painel_e_nao_divulga_credenciais()
+    {
+        await using var factory = CreateFactory();
+        var provider = factory.Services.GetRequiredService<Swashbuckle.AspNetCore.Swagger.ISwaggerProvider>();
+        var api = provider.GetSwagger("v1");
+        var routes = new Dictionary<string, string>
+        {
+            ["users"] = "AdminAccount",
+            ["movies"] = "AdminMovie",
+            ["comments/authors"] = "CommentAuthor",
+            ["comments"] = "AdminComment",
+            ["reports"] = "AdminReport",
+            ["audit"] = "AdminAuditEntry"
+        };
+        foreach (var (route, itemType) in routes)
+        {
+            var operation = api.Paths["/api/admin/" + route].Operations[Microsoft.OpenApi.Models.OperationType.Get];
+            operation.Security.Should().ContainSingle();
+            var page = operation.Responses["200"].Content["application/json"].Schema.Reference.Id;
+            var items = api.Components.Schemas[page].Properties["items"];
+            items.Items.Reference.Id.Should().Be(itemType);
+            var names = api.Components.Schemas[itemType].Properties.Keys;
+            names.Should().NotIntersectWith(new[] { "email", "passwordHash", "refreshToken", "reporterId" });
+        }
+        api.Components.Schemas["CommentAuthor"].Properties.Keys.Should().BeEquivalentTo("id", "title", "image");
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(
         string accessTokenDurationMinutes = "15",
         TestClock? clock = null)

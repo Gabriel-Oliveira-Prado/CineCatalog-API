@@ -58,14 +58,17 @@ public class CatalogAndAuditTests
         session.Authorize(actor.Id);
         session.SetReason("Spam");
         await service.SetActiveAsync(actor.Id,user.Id,false,default);
-        var audit = (await service.ListAsync("audit","Gestor",1,null,default)).Items.Single();
+        var audit = (await service.AuditAsync("Gestor", null, 1, default)).Items.Single();
         audit.TargetId.Should().Be(user.Id);
         audit.Reason.Should().Be("Spam");
-        foreach (var area in new[] { "users", "audit", "movies", "reports", "comments" })
-            (await service.ListAsync(area, "", 1, null, default)).Items.Should().BeEmpty();
-        (await service.ListAsync("users","L",1,null,default)).Items.Should().BeEmpty();
-        (await service.ListAsync("audit","",1,user.Id.ToString(),default)).Items.Should().ContainSingle();
-        (await service.ListAsync("users","le",1,"suspended",default)).Items.Single().Id.Should().Be(user.Id);
+        (await service.AccountsAsync("", null, 1, default)).Items.Should().BeEmpty();
+        (await service.AuditAsync("", null, 1, default)).Items.Should().BeEmpty();
+        (await service.MoviesAsync("", 1, default)).Items.Should().BeEmpty();
+        (await service.ReportsAsync("", null, 1, default)).Items.Should().BeEmpty();
+        (await service.CommentsAsync(null, 1, default)).Items.Should().BeEmpty();
+        (await service.AccountsAsync("L", null, 1, default)).Items.Should().BeEmpty();
+        (await service.AuditAsync(null, user.Id, 1, default)).Items.Should().ContainSingle();
+        (await service.AccountsAsync("le", "suspended", 1, default)).Items.Single().Id.Should().Be(user.Id);
         (await service.OverviewAsync(default)).Suspended.Should().Be(1);
         await Assert.ThrowsAsync<CineCatalog_API.Application.Exceptions.ForbiddenException>(
             () => service.EndSessionAsync(actor.Id,actor.Id,default));
