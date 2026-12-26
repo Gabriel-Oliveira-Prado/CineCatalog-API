@@ -43,6 +43,29 @@ public sealed class ArchitectureTests
     }
 
     [Fact]
+    public void Entradas_http_nao_devem_ser_tipos_aninhados_em_controladores()
+    {
+        var nestedContracts = ApiAssembly.GetExportedTypes()
+            .Where(type => type.DeclaringType?.Name.EndsWith("Controller", StringComparison.Ordinal) == true)
+            .Select(type => type.FullName);
+
+        nestedContracts.Should().BeEmpty("cada contrato HTTP deve ser independente do controlador");
+    }
+
+    [Fact]
+    public void Controladores_nao_devem_receber_adaptadores_de_infraestrutura()
+    {
+        var dependencies = ApiAssembly.GetExportedTypes()
+            .Where(type => type.Name.EndsWith("Controller", StringComparison.Ordinal))
+            .SelectMany(type => type.GetConstructors())
+            .SelectMany(ctor => ctor.GetParameters())
+            .Where(p => p.ParameterType.Assembly == InfrastructureAssembly)
+            .Select(p => $"{p.Member.DeclaringType!.Name}: {p.ParameterType.Name}");
+
+        dependencies.Should().BeEmpty("o HTTP deve depender dos casos de uso e das portas");
+    }
+
+    [Fact]
     public void Infrastructure_ShouldNotReferenceApi()
     {
         AssertDoesNotReference(InfrastructureAssembly, ApiAssembly);
